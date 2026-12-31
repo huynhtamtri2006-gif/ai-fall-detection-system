@@ -1,7 +1,7 @@
 # BÁO CÁO KIỂM TRA MÔI TRƯỜNG VÀ CHIẾN LƯỢC CÁCH LY — FALLGUARD AI
 
-- **Ngày kiểm tra môi trường:** 31/12/2026 (chế độ đọc — không cài đặt, không sửa đổi hệ thống)
-- **Cập nhật hoàn thiện:** Phase 0.1 (31/12/2026)
+- **Ngày kiểm tra môi trường:** 31/12/2026
+- **Cập nhật gần nhất:** Phase 1.1A (31/12/2026 — Review quy trình 2 bước CPU-first, nguồn gốc dependency & đồng bộ `lap`/`lapx`)
 - **Workspace mục tiêu:** `<PROJECT_ROOT>` (thư mục gốc dự án FallGuard AI, đặt độc lập trên phân vùng dữ liệu `D:\`)
 
 ---
@@ -68,14 +68,21 @@
    - Kiểm tra vị trí `pip` thông qua `.venv\Scripts\python.exe -m pip --version`.
 3. **Luôn ưu tiên cài gói qua `.venv\Scripts\python.exe -m pip`** thay vì gọi `pip` trần.
 
-### 4.2. Danh sách Dependency Phase 1 đã đồng bộ và kiểm soát phụ thuộc ẩn
-- **PyTorch CPU chính thức:** Cài cặp phiên bản tương thích **`torch`** và **`torchvision`** bản CPU trực tiếp từ nguồn chính thức PyTorch (`--index-url https://download.pytorch.org/whl/cpu`) trước khi cài `ultralytics` để tránh `ultralytics` kéo nhầm bản PyTorch ngoài dự kiến.
-- **Nhóm AI/CV & Tracking:** `ultralytics`, `opencv-python`, `numpy`, `pyyaml`, và **phụ thuộc tracking (`lap` hoặc `lapx` — kiểm tra phiên bản yêu cầu chính xác theo phiên bản `ultralytics` được ghim)** để `model.track(tracker="bytetrack.yaml")` chạy ổn định mà không kích hoạt auto-install.
-- **Nhóm kiểm thử & chất lượng mã:** `pytest`, `ruff`.
-- **Chặn tự động cài đặt phụ thuộc lúc chạy:** Thiết lập biến môi trường cấp tiến trình `YOLO_AUTOINSTALL=False` để thư viện **không tự ý chạy `pip install`** ngoài danh sách đã được người dùng phê duyệt.
-- **Kiểm tra sau cài đặt (Bắt buộc ở Phase 1.1):**
-  - Chạy `.venv\Scripts\python.exe -m pip check` xác nhận không có xung đột dependency.
-  - Kiểm tra `import torch, torchvision, ultralytics, cv2`, xác nhận `torch.__version__`, `torchvision.__version__` và cấu hình device mặc định `cpu`.
+### 4.2. Quy trình cài đặt hai bước CPU-first và kiểm soát phụ thuộc
+- **Quy trình cài đặt hai bước bắt buộc (KHÔNG dùng `--extra-index-url` vì `pip` không bảo đảm thứ tự ưu tiên giữa các index):**
+  1. **Bước 1 — Cài PyTorch & Torchvision bản CPU từ kho chính thức PyTorch:**
+     `.\.venv\Scripts\python.exe -m pip install torch==2.16.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu`
+     Sau đó xác minh `torch.__version__ == "2.16.0+cpu"`, `torch.version.cuda is None`, `torchvision.__version__ == "0.29.2+cpu"`.
+  2. **Bước 2 — Cài các dependency còn lại từ PyPI:**
+     `.\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt` (hoặc `requirements.txt` cho runtime).
+- **Phân biệt nhãn phiên bản wheel:**
+  - `torch==2.16.0` / `torchvision==0.29.2` (khai báo trong `pyproject.toml`): mã phiên bản chung theo PEP 440, không quy định loại wheel.
+  - `torch==2.16.0+cpu` / `torchvision==0.29.2+cpu` (khai báo trong `requirements.txt` và `requirements-win-cpu.lock.txt`): nhãn wheel CPU cài từ kho `https://download.pytorch.org/whl/cpu`. Quy trình cài đặt được hỗ trợ hiện tại là **hai bước với `requirements*.txt`**, chưa hỗ trợ `pip install .`.
+- **Nhóm AI/CV & Tracking:** `ultralytics==8.4.268`, `opencv-python==5.1.0.95`, `numpy==2.5.5`, `PyYAML==6.0.5`.
+  - **Quyết định về `lap`/`lapx` (phạm vi theo phiên bản):** Kiểm tra trực tiếp mã nguồn `ultralytics==8.4.268` cho thấy phiên bản này hiện chưa cần `lap` hay `lapx`. **Không khái quát kết luận này cho mọi phiên bản Ultralytics**; cần kiểm chứng toàn bộ pipeline ByteTrack tại Phase 1.4 và phải kiểm tra lại phụ thuộc tracking nếu thay đổi phiên bản Ultralytics về sau.
+- **Nhóm kiểm thử & chất lượng mã:** `pytest==9.2.0`, `ruff==0.17.8`.
+- **Chặn tự động cài đặt phụ thuộc lúc chạy:** Thiết lập biến môi trường cấp tiến trình `YOLO_AUTOINSTALL=False` để thư viện **không tự ý chạy `pip install`** ngoài danh sách đã được phê duyệt.
+- **Kiểm tra sau cài đặt:** Chạy `.\.venv\Scripts\python.exe -m pip check` (lưu ý: `pip check` đạt không đồng nghĩa đã kiểm toán bảo mật/giấy phép toàn diện) và chạy smoke test thực tế cho `torch`, `torchvision`, `cv2`, `numpy`, `yaml`, `ultralytics`.
 
 ### 4.3. Kiểm soát Cache cục bộ cấp tiến trình/workspace (KHÔNG sửa biến hệ thống)
 - Để hạn chế ghi đầy ổ `C:\` và giữ mọi tệp tạm trong dự án, chỉ sử dụng **biến môi trường cấp tiến trình hoặc cấu hình trong `.env` cục bộ** (tuyệt đối không sửa Windows Environment Variables hay `PATH` toàn cục):
@@ -83,6 +90,29 @@
   - `YOLO_CONFIG_DIR=<PROJECT_ROOT>\.cache\ultralytics`
   - `TORCH_HOME=<PROJECT_ROOT>\.cache\torch`
 - Thư mục `.cache/` đã được loại trừ hoàn toàn trong `.gitignore`.
+
+### 4.4. Kết quả thiết lập thực tế tại Phase 1.1 (31/12/2026)
+
+| Hạng mục xác minh | Kết quả thực tế | Trạng thái |
+| :--- | :--- | :---: |
+| **Interpreter trong `.venv`** | `Python 3.12.10` (`64bit AMD64`), `sys.executable = <PROJECT_ROOT>\.venv\Scripts\python.exe`, `sys.prefix = <PROJECT_ROOT>\.venv`, `sys.base_prefix` trỏ đúng bản Python 3.12.10 độc lập (không trỏ vào Miniconda3) | `PASS` |
+| **Công cụ quản lý gói** | `pip 25.0.1` bên trong `<PROJECT_ROOT>\.venv\Lib\site-packages\pip` | `PASS` |
+| **Thư viện trực tiếp đã cài** | `torch==2.16.0+cpu` (`torch.version.cuda=None`), `torchvision==0.29.2+cpu`, `ultralytics==8.4.268`, `opencv-python==5.1.0.95`, `numpy==2.5.5`, `PyYAML==6.0.5`, `pytest==9.2.0`, `ruff==0.17.8` | `PASS` |
+| **Yêu cầu gói Tracking (`lap`/`lapx`)** | Kiểm tra mã nguồn `ultralytics==8.4.268` (`trackers/utils/matching.py`, `utils/ops.py`): hiện chưa cần `lap`/`lapx` (dùng bộ giải tuyến tính thuần NumPy tích hợp sẵn). **Không khái quát cho mọi phiên bản Ultralytics**; cần kiểm chứng toàn bộ ByteTrack ở Phase 1.4 và kiểm tra lại nếu đổi phiên bản Ultralytics | `PASS` (cho `8.4.268`) |
+| **Kiểm soát cache & auto-install** | Tiến trình Python nhận đúng `PIP_CACHE_DIR`, `TORCH_HOME`, `YOLO_CONFIG_DIR` trong `.cache/` và `YOLO_AUTOINSTALL=False`; Ultralytics tạo `settings.json` ngay trong `.cache\ultralytics\Ultralytics\` | `PASS` |
+| **Kiểm tra nhất quán (`pip check`)** | `No broken requirements found.` (Exit code `0`, tổng 38 gói gồm 8 trực tiếp + 30 bắc cầu/nền) | `PASS` |
+| **Dung lượng chiếm dụng thực tế** | `.venv`: **949.15 MB**; `.cache`: **224.86 MB**; Tổng: **1,174.01 MB (~1.15 GB)** trên ổ `D:\` | `PASS` |
+| **Tệp tái lập môi trường** | `requirements.txt` (trực tiếp), `requirements-dev.txt` (dev), `requirements-win-cpu.lock.txt` (ảnh chụp 37 gói Windows CPU, không dùng `--extra-index-url`), `pyproject.toml` (metadata + Ruff/Pytest) | `PASS` (tệp cấu hình) |
+| **Tái lập từ đầu vào `.venv` mới** | Chưa chạy cài đặt thử trên một `.venv` trống mới từ đầu (và chưa kiểm chứng trên Linux/macOS) | `NOT RUN` / `UNVERIFIED` |
+
+**Hướng dẫn khởi chạy interpreter không cần activate terminal (PowerShell — không thay đổi Execution Policy):**
+```powershell
+$env:YOLO_AUTOINSTALL = "False"
+$env:YOLO_CONFIG_DIR = (Join-Path (Get-Location) ".cache\ultralytics")
+$env:TORCH_HOME = (Join-Path (Get-Location) ".cache\torch")
+.\.venv\Scripts\python.exe --version
+.\.venv\Scripts\python.exe -m pip check
+```
 
 ---
 
@@ -92,4 +122,4 @@
 2. **Python 3.13.12 song song trên máy (Trung bình):** Khóa chuẩn sử dụng `Python 3.12.10` để đảm bảo tương thích wheel AI ổn định.
 3. **Node.js `v26.15.1` trên máy (Thấp–Trung bình):** Không nâng/hạ cấp Node.js toàn cục để không ảnh hưởng **TIỆM NGÀY XƯA**; chọn gói React/Vite tương thích khi tới Phase 6.
 4. **Cổng localhost & tài nguyên GPU/RAM (Trung bình):** Backend `127.0.0.1:8000` và Frontend `127.0.0.1:5173` có thể cấu hình lại qua `.env` nếu trùng cổng; không dừng tiến trình của dự án khác; giữ chế độ CPU-first để không tranh chấp GPU với Ollama (**AI LOCAL**).
-5. **Phạm vi thao tác thực tế đã kiểm soát (Phase 0 & Phase 0.1):** Chỉ đọc thông tin hệ thống và chỉ tạo/chỉnh sửa 15 tệp tài liệu/cấu hình bên trong `<PROJECT_ROOT>`. Không thao tác bất kỳ tệp hay cấu hình nào của hai dự án cũ.
+5. **Phạm vi thao tác thực tế đã kiểm soát (Phase 0, 0.1, 00.2–00.3 & Phase 1.1):** Chỉ đọc thông tin hệ thống và chỉ tạo/chỉnh sửa tài liệu, tệp cấu hình tái lập, `.venv` và `.cache/` bên trong `<PROJECT_ROOT>`. Không cài gói vào Python toàn cục hay Miniconda3, không thay đổi biến môi trường hệ thống hay PowerShell Execution Policy, không thao tác bất kỳ tệp hay cấu hình nào của hai dự án cũ.

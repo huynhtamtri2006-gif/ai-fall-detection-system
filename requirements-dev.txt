@@ -1,0 +1,13 @@
+# ==============================================================================
+# FallGuard AI — Phụ thuộc phát triển, kiểm thử và chất lượng mã (Phase 1.1 / 1.1A)
+#
+# Quy trình cài đặt hai bước trong `.venv` (KHÔNG dùng --extra-index-url):
+#   Bước 1: .\.venv\Scripts\python.exe -m pip install torch==2.16.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+#   Bước 2: .\.venv\Scripts\python.exe -m pip install -r requirements-dev.txt
+# ==============================================================================
+
+-r requirements.txt
+
+# Nhóm 4 — Kiểm thử & Kiểm tra chất lượng mã
+pytest==9.2.0
+ruff==0.17.8

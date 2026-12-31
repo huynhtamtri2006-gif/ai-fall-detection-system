@@ -61,7 +61,7 @@ Hệ thống tách bạch rõ 3 chỉ số độ trễ khác nhau (báo cáo mea
 Mọi kết quả FPS và độ trễ công bố từ Phase 1.6 trở đi **bắt buộc** đi kèm đầy đủ ngữ cảnh đo:
 - Cấu hình phần cứng thực tế (CPU, RAM, thiết bị chạy `cpu` hay khác).
 - Phiên bản thư viện và trọng số mô hình (`ultralytics`, `torch`, `yolov8n-pose.pt`, `imgsz`, `conf`, `iou`).
-- Tham số tracking (`tracker="bytetrack.yaml"`, `persist=True`, phiên bản `lap`/`lapx`).
+- Tham số tracking (`tracker="bytetrack.yaml"`, `persist=True`, bộ giải tracking thực tế và phiên bản `lap`/`lapx` nếu phiên bản Ultralytics sử dụng yêu cầu).
 - Thông tin nguồn video kiểm thử (độ phân giải, FPS gốc, thời lượng, headless hay có vẽ overlay/hiển thị cửa sổ).
 - **Mọi mục tiêu FPS trước khi đo chỉ là mục tiêu thử nghiệm; không công bố số liệu chưa đo thực tế.**
 

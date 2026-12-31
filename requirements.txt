@@ -1,0 +1,37 @@
+# ==============================================================================
+# FallGuard AI — Phụ thuộc trực tiếp cho vận hành AI CPU-first (Phase 1.1 / 1.1A)
+# Python khuyến nghị: 3.12.x (đã xác minh trên Python 3.12.10 Windows 64-bit)
+#
+# QUY TRÌNH CÀI ĐẶT HAI BƯỚC CHÍNH THỨC (KHÔNG dùng --extra-index-url vì pip
+# không bảo đảm thứ tự ưu tiên giữa PyPI và kho wheel PyTorch CPU):
+#
+#   Bước 1 — Cài cặp PyTorch & Torchvision bản CPU trực tiếp từ kho PyTorch CPU:
+#     .\.venv\Scripts\python.exe -m pip install torch==2.16.0 torchvision==0.29.2 --index-url https://download.pytorch.org/whl/cpu
+#     .\.venv\Scripts\python.exe -c "import torch, torchvision; print(torch.__version__, torch.version.cuda, torchvision.__version__)"
+#     (Xác minh đầu ra: 2.16.0+cpu None 0.29.2+cpu)
+#
+#   Bước 2 — Cài các dependency còn lại từ PyPI (sau khi Bước 1 đã đạt):
+#     .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+#
+# GIẢI THÍCH HẬU TỐ PHIÊN BẢN (+cpu):
+# - `torch==2.16.0` / `torchvision==0.29.2` là mã phiên bản chung (không phân biệt loại wheel).
+# - `torch==2.16.0+cpu` / `torchvision==0.29.2+cpu` là nhãn wheel CPU cài từ kho
+#   https://download.pytorch.org/whl/cpu. Giữ nhãn `+cpu` ở đây (không kèm --extra-index-url)
+#   giúp chặn việc vô tình tải bản khác từ PyPI nếu người dùng bỏ qua Bước 1.
+#
+# GHI CHÚ TRACKING (PHẠM VI GIỚI HẠN):
+# - Qua kiểm tra mã nguồn `ultralytics==8.4.268` đang cài, hiện chưa cần cài `lap` hay `lapx`
+#   (dùng bộ giải tuyến tính thuần NumPy tích hợp sẵn). Không khái quát cho mọi phiên bản
+#   Ultralytics; cần kiểm chứng toàn bộ pipeline ByteTrack tại Phase 1.4 và kiểm tra lại
+#   phụ thuộc tracking nếu thay đổi phiên bản Ultralytics về sau.
+# ==============================================================================
+
+# Nhóm 1 — PyTorch & Torchvision bản CPU (phải cài ở Bước 1 từ kho PyTorch CPU)
+torch==2.16.0+cpu
+torchvision==0.29.2+cpu
+
+# Nhóm 2 — Computer Vision & Cấu hình (cài từ PyPI ở Bước 2)
+ultralytics==8.4.268
+opencv-python==5.1.0.95
+numpy==2.5.5
+PyYAML==6.0.5

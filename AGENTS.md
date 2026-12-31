@@ -14,7 +14,7 @@
 - **GitHub Repository:** `https://github.com/huynhtamtri2006-gif/ai-fall-detection-system`
   - **Owner:** `huynhtamtri2006-gif`
   - **Repository:** `ai-fall-detection-system`
-  - **Trạng thái hiện tại (Bước 00.2 — Chuẩn bị checkpoint):** Người dùng xác nhận đã tạo repository trên GitHub. **Tuyệt đối không tạo repository mới hoặc trùng lặp.** Đã khởi tạo Git cục bộ nhánh `main`, gắn `origin` và stage 15 tệp tài liệu nền theo phê duyệt; **chưa thực hiện `commit` hoặc `push`** khi chưa có phê duyệt tiếp theo.
+  - **Trạng thái hiện tại (Phase 1.1A — Chuẩn bị Checkpoint 02):** Repository GitHub Public đã đồng bộ Checkpoint 01 (`bc2d0b8`). **Tuyệt đối không tạo repository mới hoặc trùng lặp.** Mọi thao tác `commit` hoặc `push` tiếp theo chỉ thực hiện khi có phê duyệt tường minh.
 - **Tính chất sản phẩm:** Đây là **nguyên mẫu nghiên cứu (Research Prototype)** phục vụ học tập, thực nghiệm khoa học và portfolio AI Engineer. **Không được tuyên bố là thiết bị y tế, hệ thống an toàn đã chứng nhận, hay giải pháp thay thế hoàn toàn sự giám sát của con người.**
 - **Phân bổ định hướng:** 70% AI, Computer Vision, xử lý dữ liệu, huấn luyện & đánh giá mô hình; 30% Backend, Frontend, ứng dụng & triển khai.
 
@@ -55,7 +55,7 @@ Trên máy tính hiện đang tồn tại hai dự án độc lập:
 - Sử dụng duy nhất virtual environment cục bộ tại `<PROJECT_ROOT>\.venv`.
 - Khi khởi tạo `.venv` ở Phase 1.1, chỉ định tường minh đường dẫn Python 3.12.10 thực tế trên máy (`"$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" -m venv .venv` trên Windows, tránh để `PATH` gọi nhầm `miniconda3`).
 - Xác minh `sys.executable`, `sys.prefix` và vị trí `pip` trước khi cài đặt; luôn ưu tiên chạy `.venv\Scripts\python.exe -m pip`.
-- Cài đặt cặp `torch` và `torchvision` bản CPU tương thích từ nguồn chính thức PyTorch; kiểm tra và cài chủ động phụ thuộc tracking (`lap`/`lapx`); chạy `pip check` và kiểm tra device sau khi cài.
+- Cài đặt theo **quy trình hai bước** (không dùng `--extra-index-url` do pip không bảo đảm thứ tự ưu tiên index): (1) cài cặp `torch` và `torchvision` bản CPU từ kho PyTorch CPU chính thức và xác minh `+cpu` / `cuda=None`; (2) cài phần còn lại từ PyPI. Kiểm tra thực tế phụ thuộc tracking theo đúng phiên bản `ultralytics` đang dùng (với `ultralytics==8.4.268` hiện chưa cần cài `lap`/`lapx`, không khái quát cho mọi phiên bản; cần kiểm chứng toàn bộ ByteTrack ở Phase 1.4 và kiểm tra lại nếu đổi phiên bản `ultralytics`); chạy `pip check` và kiểm tra device sau khi cài.
 - **Không cho thư viện tự ý cài đặt phụ thuộc lúc chạy** (bật `YOLO_AUTOINSTALL=False` ở cấp tiến trình/workspace).
 - Kiểm soát cache cục bộ (`PIP_CACHE_DIR`, `YOLO_CONFIG_DIR`, `TORCH_HOME` vào `.cache/`) **chỉ bằng biến môi trường cấp tiến trình/workspace**, không sửa biến môi trường hệ thống.
 - **Không** cài đặt thư viện Python toàn cục, **không** nâng cấp/hạ cấp gói trong môi trường của dự án khác, **không** chỉnh sửa Miniconda/Anaconda hiện có.

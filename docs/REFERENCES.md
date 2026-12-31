@@ -25,7 +25,7 @@ Danh mục tài liệu kỹ thuật, bài báo khoa học, bộ dữ liệu và 
    - **Trạng thái xác minh:** `VERIFIED` (31/12/2026).
    - **Nội dung tham khảo:**
      - Sử dụng `model.track(frame, persist=True, tracker="bytetrack.yaml")` để thực hiện suy luận Pose + Tracking trong **1 lần suy luận duy nhất mỗi khung hình**.
-     - Thuật toán ByteTrack trong Ultralytics yêu cầu gói gán tuyến tính (`lap` hoặc `lapx`) và mặc định Ultralytics có cơ chế `check_requirements` tự gọi `pip install` nếu thiếu. Thiết lập biến môi trường cấp tiến trình `YOLO_AUTOINSTALL=False` và cài chủ động gói tương thích trong `.venv` ở Phase 1.1 để tránh cài đặt ẩn ngoài phê duyệt.
+     - Các phiên bản Ultralytics trước đây từng yêu cầu `lap` hoặc `lapx` (kèm cơ chế `check_requirements` tự gọi `pip install` nếu thiếu). Tuy nhiên, qua kiểm tra mã nguồn trực tiếp phiên bản **`ultralytics==8.4.268`** cài ở Phase 1.1 (`trackers/utils/matching.py`, `utils/ops.py`), phiên bản này sử dụng bộ giải tuyến tính thuần NumPy tích hợp sẵn (`ultralytics.utils.ops.linear_sum_assignment`) nên hiện chưa cần `lap`/`lapx`. Không khái quát cho mọi phiên bản Ultralytics: vẫn giữ `YOLO_AUTOINSTALL=False`, kiểm chứng toàn bộ ByteTrack ở Phase 1.4 và kiểm tra lại nếu thay đổi phiên bản Ultralytics.
      - Biến `YOLO_CONFIG_DIR` dùng để định hướng thư mục cấu hình/cache của Ultralytics vào phạm vi workspace (`.cache/ultralytics`).
 
 3. **Ultralytics Licensing (GNU AGPL-3.0 & Enterprise License)**

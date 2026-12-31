@@ -1,0 +1,65 @@
+# ==============================================================================
+# FallGuard AI — Cấu hình dự án Python, Ruff và Pytest (Phase 1.1 / 1.1A)
+#
+# LƯU Ý QUAN TRỌNG VỀ CÀI ĐẶT & PHIÊN BẢN WHEEL:
+# - Metadata `[project.dependencies]` dưới đây khai báo phiên bản chung không phụ thuộc
+#   loại wheel (`torch==2.16.0`, `torchvision==0.29.2`), KHÔNG mang hậu tố `+cpu` như trong
+#   `requirements.txt` (`torch==2.16.0+cpu`, `torchvision==0.29.2+cpu`).
+# - Quy trình cài đặt ĐƯỢC HỖ TRỢ HIỆN TẠI là quy trình hai bước bằng `requirements.txt` /
+#   `requirements-dev.txt` kết hợp nguồn PyTorch CPU chính thức
+#   (`--index-url https://download.pytorch.org/whl/cpu`).
+# - CHƯA triển khai đóng gói package và KHÔNG chạy `pip install .` khi dự án chưa có cấu
+#   trúc mã nguồn ứng dụng hoàn chỉnh (tránh vô tình thay thế wheel PyTorch CPU).
+# - Giấy phép chính thức chưa được thiết lập tại Phase 1.1/1.1A (xem docs/GITHUB_PLAN.md).
+# ==============================================================================
+
+[project]
+name = "fallguard-ai"
+version = "0.1.0"
+description = "Nguyên mẫu nghiên cứu hệ thống phát hiện người té ngã bằng AI qua camera thời gian thực (CPU-first)."
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+authors = [
+    { name = "Huỳnh Tâm Trí" }
+]
+dependencies = [
+    "torch==2.16.0",
+    "torchvision==0.29.2",
+    "ultralytics==8.4.268",
+    "opencv-python==5.1.0.95",
+    "numpy==2.5.5",
+    "PyYAML==6.0.5",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest==9.2.0",
+    "ruff==0.17.8",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+exclude = [
+    ".venv",
+    ".cache",
+    ".git",
+    "datasets",
+    "models",
+    "data",
+    "results",
+    "frontend",
+]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "B", "UP"]
+ignore = []
+
+[tool.ruff.format]
+quote-style = "double"
+indent-style = "space"
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers"

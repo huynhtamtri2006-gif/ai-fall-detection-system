@@ -85,7 +85,7 @@
 | Nhóm thành phần | Giấy phép hiện hành | Nghĩa vụ & Ràng buộc thực tế |
 | :--- | :--- | :--- |
 | **Ultralytics (`ultralytics`, `yolov8n-pose.pt`)** | **GNU AGPL-3.0** (hoặc Enterprise License) | Nếu phát hành công khai mã nguồn tích hợp Ultralytics hoặc chạy như dịch vụ mạng công khai, mã nguồn phải phát hành dưới điều khoản tương thích **AGPL-3.0** kèm thông báo bản quyền và ghi nhận thay đổi (nếu có). |
-| **Phụ thuộc Tracking (`lap` / `lapx`)** | Cần xác minh chính xác phiên bản cài đặt ở Phase 1.1 (`BSD-2-Clause` / tương thích — kiểm chứng lại từ metadata gói khi cài) | Không tự động giả định tương thích; kiểm tra metadata giấy phép thực tế sau khi cài vào `.venv`. |
+| **Phụ thuộc bắc cầu Ultralytics (`ultralytics-platform`, `ultralytics-thop`, `nvidia-ml-py`, `httpx2`, `httpcore2`) & Tracking** | Metadata sơ bộ Phase 1.1: `ultralytics-platform` (`AGPL-3.0-only`), `ultralytics-thop` (`AGPL-3.0`), `nvidia-ml-py` (`BSD`), `httpx2` (`BSD-3-Clause AND MIT`), `httpcore2` (`BSD-3-Clause`). Với `ultralytics==8.4.268`, hiện chưa cần `lap`/`lapx` | Không kết luận tuân thủ toàn diện chỉ dựa trên metadata sơ bộ; nếu đổi phiên bản Ultralytics yêu cầu `lap`/`lapx` về sau, phải kiểm tra lại riêng giấy phép gói đó. |
 | **PyTorch, Torchvision, Scikit-learn, NumPy, Pandas** | BSD-3-Clause | Tương thích AGPL-3.0; giữ thông báo bản quyền khi phân phối lại (không đóng gói thư viện bên thứ ba vào Git repo). |
 | **OpenCV / FastAPI / React / Vite** | Apache-2.0 / MIT | Tương thích AGPL-3.0. |
 | **Model Weights (`.pt`, `.pkl`, `.joblib`)** | Phụ thuộc bản quyền mô hình gốc & dữ liệu huấn luyện | **Không commit weights lên Git repo**; chỉ lưu hướng dẫn tải chính thức và kịch bản tái lập huấn luyện. |

@@ -1,6 +1,6 @@
 # FallGuard AI — Hệ thống phát hiện người té ngã bằng AI qua camera thời gian thực
 
-> **Trạng thái hiện tại:** `Phase 0.1 — Đã review và hoàn thiện tài liệu thiết kế` (Đã hoàn tất kiểm tra môi trường, nghiên cứu kỹ thuật, thiết kế kiến trúc AI/Backend/Dataset/Đánh giá và bộ 15 tài liệu cấu hình nền bằng tiếng Việt; **chưa triển khai mã nguồn ứng dụng, chưa bắt đầu Phase 1**, đang chờ phê duyệt).
+> **Trạng thái hiện tại:** `Phase 1.1A — Hoàn tất review dependency & chuẩn bị Checkpoint 02 (chờ phê duyệt)` (Checkpoint tài liệu nền `bc2d0b8` đã đồng bộ trên GitHub; đã thiết lập `.venv` Python 3.12.10 theo quy trình hai bước CPU-first, vượt qua toàn bộ smoke test môi trường hiện tại và rà soát nguồn gốc phụ thuộc; **tái lập `.venv` mới từ đầu chưa chạy kiểm chứng (`NOT RUN`), chưa tải model YOLO, chưa triển khai mã nguồn ứng dụng, chưa bắt đầu Phase 1.2**).
 
 > **Tuyên bố miễn trừ trách nhiệm:** FallGuard AI là **nguyên mẫu nghiên cứu (Research Prototype)** phục vụ mục đích học tập, thực nghiệm AI Engineering và xây dựng portfolio. Hệ thống **không phải thiết bị y tế**, không phải hệ thống an toàn đã được chứng nhận và **không thể thay thế hoàn toàn việc giám sát, hỗ trợ trực tiếp của con người**.
 
@@ -32,10 +32,10 @@ Té ngã là sự cố nguy hiểm đối với người cao tuổi hoặc ngư�
 
 ## 3. Phân biệt trạng thái triển khai
 
-| Nhóm hạng mục | Trạng thái hiện tại (Phase 0.1) |
+| Nhóm hạng mục | Trạng thái hiện tại (Phase 1.1) |
 | :--- | :--- |
-| **Đã hoàn thành** | Kiểm tra môi trường (chế độ đọc), kiểm kê Extension/Skill/MCP, nghiên cứu đề tài/dataset, thiết kế kiến trúc AI & Backend (8 sơ đồ Mermaid), lộ trình Phase 0–7 (chi tiết Phase 1.1–1.7), thiết kế bảo mật, bộ 15 tệp tài liệu & cấu hình mẫu (`.gitignore`, `.env.example`). |
-| **Chưa triển khai (Dự kiến từ Phase 1 đến Phase 7)** | Khởi tạo `.venv`, mã nguồn AI Engine, bộ đánh giá & huấn luyện mô hình trên dataset, Backend FastAPI/SQLite/Video Stream/Telegram, Frontend React Dashboard, kiểm thử tự động & GitHub Actions CI. |
+| **Đã hoàn thành** | Kiểm tra môi trường & kiểm kê công cụ (Phase 0–0.1), bộ 15 tài liệu thiết kế/cấu hình nền tiếng Việt (Checkpoint GitHub `bc2d0b8`), khởi tạo môi trường ảo `.venv` độc lập (Python 3.12.10 CPU-first), cài đặt & smoke test bộ thư viện AI/CV/Dev cốt lõi (`torch 2.16.0+cpu`, `torchvision 0.29.2+cpu`, `ultralytics 8.4.268`, `opencv-python 5.1.0.95`, `numpy 2.5.5`, `PyYAML 6.0.5`, `pytest 9.2.0`, `ruff 0.17.8`), cùng bộ tệp tái lập (`requirements.txt`, `requirements-dev.txt`, `requirements-win-cpu.lock.txt`, `pyproject.toml`). |
+| **Chưa triển khai (Dự kiến từ Phase 1.2 đến Phase 7)** | Tải trọng số `yolov8n-pose.pt` & smoke test suy luận (Phase 1.2), Video Pipeline MP4/Webcam, mã nguồn Pose + ByteTrack & Benchmark FPS, Fall Detection Engine, Dataset & Evaluation, huấn luyện ML/DL, Backend FastAPI/SQLite/Video Stream/Telegram, Frontend React Dashboard & GitHub Actions CI. |
 
 ### Chức năng dự kiến — Nhóm MVP (Phase 1 đến Phase 5 cơ bản)
 - Nhận luồng video đầu vào ưu tiên từ **tệp video `.mp4`** (theo timeline video gốc) và hỗ trợ **webcam laptop** (tắt tự động mở mặc định `CAMERA_AUTOSTART=false`, chỉ mở khi người dùng cho phép).
@@ -56,7 +56,7 @@ Té ngã là sự cố nguy hiểm đối với người cao tuổi hoặc ngư�
 
 | Nhóm | Công nghệ dự kiến | Vai trò |
 | :--- | :--- | :--- |
-| **AI & Computer Vision** | Python 3.12 (`.venv`), PyTorch & Torchvision (CPU-first), Ultralytics `YOLOv8n-Pose`, `ByteTrack` (`lap`/`lapx`), OpenCV, NumPy, Pandas | Suy luận single-pass Pose + Tracking, xử lý video, trích xuất đặc trưng |
+| **AI & Computer Vision** | Python 3.12.10 (`.venv`), PyTorch `2.16.0+cpu` & Torchvision `0.29.2+cpu`, Ultralytics `8.4.268` (`YOLOv8n-Pose` + `ByteTrack`; với `8.4.268` hiện chưa cần `lap`/`lapx`, sẽ kiểm chứng toàn bộ pipeline ByteTrack ở Phase 1.4), OpenCV `5.1.0.95`, NumPy `2.5.5`, PyYAML `6.0.5`, Pandas (Phase 3) | Suy luận single-pass Pose + Tracking, xử lý video, cấu hình & trích xuất đặc trưng |
 | **Machine Learning / DL** | Scikit-learn (`Random Forest`, `SVM`), Matplotlib, Seaborn, PyTorch (`LSTM`/`GRU` có điều kiện) | EDA, huấn luyện, Group Cross-Validation và so sánh mô hình |
 | **Backend & Database** | FastAPI, SQLite, Video Stream (MJPEG / chốt ở Phase 5), REST API, WebSocket | AI Worker độc lập, luồng video, API trạng thái/metadata và lưu sự kiện |
 | **Frontend** | React, TypeScript, Vite | Giao diện Web Dashboard giám sát |
@@ -89,8 +89,9 @@ Chi tiết kiến trúc 16 thành phần và toàn bộ 8 sơ đồ kỹ thuật
 
 | Phase | Tên giai đoạn | Trạng thái |
 | :--- | :--- | :--- |
-| **Phase 0 & 0.1** | Khởi tạo, kiểm tra môi trường, nghiên cứu, review & hoàn thiện tài liệu | **Hoàn thành — Chờ phê duyệt** |
-| **Phase 1 (1.1–1.7)** | Môi trường `.venv`, Smoke Test AI, Video MP4, Pose + ByteTrack, Webcam (có phép), Benchmark & Review | Chưa bắt đầu |
+| **Phase 0 & 0.1 (+ 00.2–00.3)** | Khởi tạo, kiểm tra môi trường, nghiên cứu, review tài liệu & Checkpoint GitHub đầu tiên (`bc2d0b8`) | **Hoàn thành (VERIFIED)** |
+| **Phase 1.1 & 1.1A** | Thiết lập `.venv` Python 3.12.10 CPU-first, smoke test, review dependency & chuẩn bị Checkpoint 02 | **Hoàn thành — Chờ phê duyệt** |
+| **Phase 1.2–1.7** | Smoke Test `yolov8n-pose.pt`, Video MP4, Pose + ByteTrack, Webcam (có phép), Benchmark FPS & Review | Chưa bắt đầu |
 | **Phase 2** | Xây dựng Fall Detection Engine (Feature Extraction theo `dt`, State Machine & Event Lifecycle) | Chưa bắt đầu |
 | **Phase 3** | Chuẩn bị Dataset, Group Split chống leakage & đánh giá Baseline (Train/Validation) | Chưa bắt đầu |
 | **Phase 4** | EDA, huấn luyện & so sánh ML/DL (nghiên cứu nâng cao; khóa mô hình trước khi đánh giá Test) | Chưa bắt đầu |

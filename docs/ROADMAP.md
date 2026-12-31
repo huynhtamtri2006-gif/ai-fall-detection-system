@@ -36,7 +36,7 @@ Nguyên tắc xuyên suốt: **Hoàn thành và nghiệm thu từng giai đoạn
   - Tạo `.venv` từ đường dẫn Python 3.12.10 thực tế trên máy (`"$env:LOCALAPPDATA\Programs\Python\Python312\python.exe" -m venv .venv` trên Windows, hoặc `python3.12 -m venv .venv` trên hệ thống portable khác).
   - Xác minh `sys.executable`, `sys.prefix` và vị trí `pip` thông qua `.venv\Scripts\python.exe -m pip --version`.
   - Cấu hình cache cục bộ cấp tiến trình (`PIP_CACHE_DIR`, `YOLO_CONFIG_DIR`, `TORCH_HOME` trỏ vào `.cache/`) và `YOLO_AUTOINSTALL=False`.
-  - Cài `torch` CPU và `torchvision` CPU tương thích từ nguồn chính thức PyTorch; sau đó cài `ultralytics`, `opencv-python`, `numpy`, `pyyaml`, phụ thuộc tracking cần thiết (`lap` hoặc `lapx` đã kiểm tra), `pytest`, `ruff`.
+  - Cài theo quy trình hai bước (không dùng `--extra-index-url`): (1) cài `torch` CPU và `torchvision` CPU tương thích từ nguồn chính thức PyTorch và xác minh `+cpu`; (2) cài `ultralytics`, `opencv-python`, `numpy`, `pyyaml`, `pytest`, `ruff` từ PyPI; kiểm tra yêu cầu phụ thuộc tracking thực tế theo phiên bản `ultralytics` (với `ultralytics==8.4.268` hiện chưa cần `lap`/`lapx`, không khái quát cho mọi phiên bản và phải kiểm tra lại nếu thay đổi phiên bản).
   - Kiểm tra `import torch, torchvision, ultralytics, cv2`, kiểm tra device `cpu` và chạy `.venv\Scripts\python.exe -m pip check`.
   - Tạo `requirements.txt` (ghim phiên bản) và `pyproject.toml` (cấu hình Ruff, Pytest).
 - **Sản phẩm bàn giao:** `.venv`, `requirements.txt`, `pyproject.toml`, báo cáo xác minh môi trường.
@@ -62,7 +62,7 @@ Nguyên tắc xuyên suốt: **Hoàn thành và nghiệm thu từng giai đoạn
 ### Phase 1.4 — Pose Estimation & Tracking (Single-Pass `YOLOv8n-Pose` + `ByteTrack`)
 - **Mục tiêu:** Tích hợp một lần suy luận duy nhất mỗi frame bằng `model.track(persist=True, tracker="bytetrack.yaml")`, vẽ overlay trực quan và xử lý toàn bộ tình huống biên của tracker.
 - **Nhiệm vụ:**
-  - Xây dựng `backend/core/pose_tracker.py` sử dụng `model.track(frame, persist=True, tracker="bytetrack.yaml")` (tuyệt đối không gọi `predict()` rồi `track()` lặp lại).
+  - Xây dựng `backend/core/pose_tracker.py` sử dụng `model.track(frame, persist=True, tracker="bytetrack.yaml")` (tuyệt đối không gọi `predict()` rồi `track()` lặp lại) và **kiểm chứng đầy đủ toàn bộ pipeline ByteTrack** với bộ giải tuyến tính tích hợp trong `ultralytics==8.4.268` (dưới chế độ `YOLO_AUTOINSTALL=False`).
   - Triển khai hàm `reset()` để xóa trạng thái tracker khi đổi nguồn video hoặc phiên camera.
   - Xử lý an toàn trường hợp có detection nhưng chưa có `Track ID` (`boxes.id is None`).
   - Xây dựng `backend/core/visualizer.py` vẽ bounding box, 17 keypoints skeleton, `Track ID` tạm thời và chỉ số hiệu năng.
@@ -82,7 +82,7 @@ Nguyên tắc xuyên suốt: **Hoàn thành và nghiệm thu từng giai đoạn
 - **Mục tiêu:** Đo hiệu năng CPU thực tế có tái lập trên laptop i7-1355U và hoàn thiện bộ kiểm thử tự động Phase 1.
 - **Nhiệm vụ:**
   - Xây dựng `scripts/benchmark_phase1.py` đo thực tế **Inference Latency** (mean, median, p95 ms/frame), **FPS** (headless và có overlay) trên video MP4 cố định ở các mức `imgsz` / độ phân giải (ví dụ `640×480` và `480×360`).
-  - Ghi đầy đủ hồ sơ benchmark (phần cứng, phiên bản `torch`/`ultralytics`/`lapx`, `yolov8n-pose.pt`, `imgsz`, nguồn video, tham số ByteTrack).
+  - Ghi đầy đủ hồ sơ benchmark (phần cứng, phiên bản `torch`/`ultralytics`, bộ giải tracking thực tế, `yolov8n-pose.pt`, `imgsz`, nguồn video, tham số ByteTrack).
   - Chạy toàn bộ `ruff check`, `ruff format --check` và `pytest`.
 - **Sản phẩm bàn giao:** `scripts/benchmark_phase1.py`, báo cáo số liệu benchmark thực tế tại `results/phase1_benchmark.md`.
 - **Tiêu chí nghiệm thu & Checkpoint:** Có số liệu thực đo minh bạch (không ước đoán), toàn bộ `ruff` và `pytest` đạt `PASS`.

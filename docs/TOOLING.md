@@ -1,6 +1,6 @@
 # BÁO CÁO KIỂM KÊ EXTENSION, SKILL VÀ MCP SERVER — FALLGUARD AI
 
-*(Cập nhật chốt kế hoạch tại Phase 0.1 — Ngày kiểm kê: 31/12/2026; chế độ đọc, chưa cài đặt Extension, chưa tạo Skill và chưa kết nối MCP Server mới)*
+*(Cập nhật tại Phase 1.1 — 31/12/2026: Đã cài đặt xong bộ thư viện Python CPU-first vào `.venv`; chưa cài Extension mới, chưa tạo Skill và chưa kết nối MCP Server mới)*
 
 **Quy ước phân loại trạng thái:**
 - `INSTALLED`: Đã xác minh đang được cài đặt trong Antigravity IDE.
@@ -80,12 +80,14 @@ Kiểm kê thực tế từ thư mục cài đặt Antigravity IDE (`<USER_HOME>
 
 ---
 
-## 4. Đồng bộ danh sách cài đặt cho Phase 1.1 (Chờ người dùng phê duyệt)
+## 4. Trạng thái cài đặt thực tế sau Phase 1.1
 
-1. **Thư viện Python trong `.venv` (Python 3.12.10, cài qua `.venv\Scripts\python.exe -m pip`):**
-   - `torch` (bản CPU chính thức) và `torchvision` (bản CPU tương thích).
-   - `ultralytics`, phụ thuộc tracking tương thích (`lap` hoặc `lapx`, cài chủ động để không kích hoạt auto-install), `opencv-python`, `numpy`, `pyyaml`.
-   - `pytest`, `ruff`.
-2. **Extensions Antigravity IDE (chỉ cài khi người dùng phê duyệt):** `Ruff` (`charliermarsh.ruff`), `BasedPyright` (`detachhead.basedpyright`).
-3. **Custom Workspace Skills (chỉ tạo khi người dùng phê duyệt):** 4 skill đợt 1 (`python-engineering`, `computer-vision`, `testing-debugging`, `git-checkpoint`) ngắn gọn trong `.agents/skills/`.
+1. **Thư viện Python trong `.venv` (Python 3.12.10 — ĐÃ CÀI ĐẶT & VƯỢT QUA SMOKE TEST):**
+   - Nhóm 1 (PyTorch CPU chính thức): `torch==2.16.0+cpu`, `torchvision==0.29.2+cpu`.
+   - Nhóm 2 (Computer Vision & Cấu hình): `ultralytics==8.4.268`, `opencv-python==5.1.0.95`, `numpy==2.5.5`, `PyYAML==6.0.5`.
+   - Nhóm 3 (Tracking): Kiểm tra mã nguồn `ultralytics==8.4.268` xác nhận phiên bản này hiện chưa cần cài `lap` hoặc `lapx` (dùng bộ giải tuyến tính thuần NumPy tích hợp sẵn `ultralytics.utils.ops.linear_sum_assignment`). **Không khái quát kết luận này cho mọi phiên bản Ultralytics**; cần kiểm chứng toàn bộ pipeline ByteTrack ở Phase 1.4 và kiểm tra lại nếu đổi phiên bản Ultralytics về sau.
+   - Nhóm 4 (Kiểm thử & Chất lượng): `pytest==9.2.0`, `ruff==0.17.8`.
+   - Kiểm tra `.\.venv\Scripts\python.exe -m pip check`: `PASS` (`No broken requirements found`).
+2. **Extensions Antigravity IDE:** Chưa cài mới (`Ruff`, `BasedPyright` vẫn đang chờ người dùng phê duyệt nếu muốn cài thêm).
+3. **Custom Workspace Skills:** Chưa tạo (4 skill đợt 1 vẫn đang chờ người dùng phê duyệt riêng).
 4. **MCP Server:** Không cài mới.
