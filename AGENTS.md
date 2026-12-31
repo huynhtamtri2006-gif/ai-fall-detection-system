@@ -1,6 +1,6 @@
 # AGENTS.md — QUY ĐỊNH VẬN HÀNH BẮT BUỘC CHO DỰ ÁN FALLGUARD AI
 
-*(Cập nhật đồng bộ tại Phase 0.1 — Mọi phiên làm việc bắt buộc đọc `AGENTS.md` và `progress.md` trước khi thực hiện bất kỳ thao tác nào.)*
+*(Cập nhật đồng bộ tại Bước 01.2B — Mọi phiên làm việc bắt buộc đọc `AGENTS.md` và `progress.md` trước khi thực hiện bất kỳ thao tác nào.)*
 
 ---
 
@@ -14,7 +14,7 @@
 - **GitHub Repository:** `https://github.com/huynhtamtri2006-gif/ai-fall-detection-system`
   - **Owner:** `huynhtamtri2006-gif`
   - **Repository:** `ai-fall-detection-system`
-  - **Trạng thái hiện tại (Phase 1.1A — Chuẩn bị Checkpoint 02):** Repository GitHub Public đã đồng bộ Checkpoint 01 (`bc2d0b8`). **Tuyệt đối không tạo repository mới hoặc trùng lặp.** Mọi thao tác `commit` hoặc `push` tiếp theo chỉ thực hiện khi có phê duyệt tường minh.
+  - **Trạng thái hiện tại (Bước 01.2B — Thiết lập giấy phép AGPL-3.0 và Checkpoint 03):** Repository GitHub Public đã đồng bộ Checkpoint 01 (`bc2d0b8`) và Checkpoint 02 (`2371fe1`); tệp `LICENSE` (`AGPL-3.0-only`) và `docs/THIRD_PARTY_NOTICES.md` đã được thiết lập theo phê duyệt chính thức của người dùng. **Tuyệt đối không tạo repository mới hoặc trùng lặp.** Mọi thao tác `commit` hoặc `push` tiếp theo chỉ thực hiện khi có phê duyệt tường minh.
 - **Tính chất sản phẩm:** Đây là **nguyên mẫu nghiên cứu (Research Prototype)** phục vụ học tập, thực nghiệm khoa học và portfolio AI Engineer. **Không được tuyên bố là thiết bị y tế, hệ thống an toàn đã chứng nhận, hay giải pháp thay thế hoàn toàn sự giám sát của con người.**
 - **Phân bổ định hướng:** 70% AI, Computer Vision, xử lý dữ liệu, huấn luyện & đánh giá mô hình; 30% Backend, Frontend, ứng dụng & triển khai.
 
@@ -116,9 +116,9 @@ Trên máy tính hiện đang tồn tại hai dự án độc lập:
 ## 6. Quy trình Git, Giấy phép và Quy chuẩn Commit tiếng Việt
 
 ### 6.1. Nguyên tắc an toàn Git & Giấy phép
-- **Nghiêm cấm tự ý:** `git init`, tạo remote repo, đổi chế độ Public/Private, `git commit`, `git push`, `force push`, thay đổi `remote`, viết lại Git history, đổi `git config --global`, hay tự tạo tệp `LICENSE` khi chưa được phê duyệt.
+- **Nghiêm cấm tự ý:** `git init`, tạo remote repo, đổi chế độ Public/Private, `git commit`, `git push`, `force push`, thay đổi `remote`, viết lại Git history, đổi `git config --global`, hay thay đổi tệp `LICENSE` (`AGPL-3.0-only` đã được người dùng phê duyệt tại Bước 01.2B) khi chưa được phê duyệt.
 - Kiểm tra trạng thái remote trước khi đồng bộ; nếu remote đã có lịch sử, **dừng lại** và đề xuất phương án tích hợp an toàn (không ghi đè, không `force push`).
-- Xem xét giấy phép (`AGPL-3.0` theo Ultralytics) **trước lần công khai mã nguồn đầu tiên** và kiểm tra riêng giấy phép từng dependency, model weights, dataset và artifacts.
+- Duy trì tuân thủ giấy phép **`AGPL-3.0-only`** của FallGuard AI (đồng bộ với Ultralytics `AGPL-3.0`) và cập nhật `docs/THIRD_PARTY_NOTICES.md` mỗi khi thêm dependency, trọng số mô hình, bộ dữ liệu hoặc triển khai dịch vụ mạng (lưu ý AGPL-3.0 Section 13 ở Phase 5–6). Không coi riêng tệp `LICENSE` là bảo đảm tuân thủ toàn diện cho mọi phân phối tương lai.
 
 ### 6.2. Quy chuẩn Conventional Commits tiếng Việt
 Định dạng: `<type>: <mô tả ngắn gọn bằng tiếng Việt>` (`docs:`, `feat:`, `fix:`, `test:`, `refactor:`, `chore:`, `perf:`).

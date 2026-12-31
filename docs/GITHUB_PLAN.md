@@ -1,6 +1,6 @@
 # KẾ HOẠCH QUẢN LÝ PHIÊN BẢN, GITHUB VÀ GIẤY PHÉP — FALLGUARD AI
 
-*(Cập nhật hoàn thiện tại Phase 0.1 — Bổ sung checklist Git đầy đủ, xử lý an toàn trạng thái remote, tính portable tài liệu và rà soát giấy phép trước lần công khai đầu tiên)*
+*(Cập nhật đồng bộ tại Bước 01.2B — Thiết lập giấy phép `AGPL-3.0-only`, thông báo thành phần bên thứ ba `docs/THIRD_PARTY_NOTICES.md` và chuẩn bị GitHub Checkpoint 03)*
 
 ---
 
@@ -9,10 +9,10 @@
 - **GitHub Owner:** `huynhtamtri2006-gif`
 - **Repository Name:** `ai-fall-detection-system`
 - **Repository URL:** `https://github.com/huynhtamtri2006-gif/ai-fall-detection-system`
-- **Trạng thái hiện tại (Phase 0.1):**
-  - Người dùng xác nhận đã tạo repository trên GitHub. **Tuyệt đối không tạo repository khác hoặc trùng lặp.**
-  - Workspace cục bộ `<PROJECT_ROOT>`: quản lý Git độc lập bằng nhánh `main` (chỉ kết nối `origin` tới repository trên, không thay đổi remote có sẵn nếu phát hiện cấu hình khác).
-  - Trạng thái chế độ hiển thị (Public/Private), lịch sử commit sẵn có (nếu có) trên remote và trạng thái đăng nhập `gh` hiện ở mức `UNVERIFIED` trong sandbox.
+- **Trạng thái hiện tại (Bước 01.2B):**
+  - Repository trên GitHub đã tồn tại ở chế độ **Public** và đã đồng bộ Checkpoint 01 (`bc2d0b8`) cùng Checkpoint 02 (`2371fe1`). **Tuyệt đối không tạo repository khác hoặc trùng lặp.**
+  - Workspace cục bộ `<PROJECT_ROOT>`: quản lý Git độc lập bằng nhánh `main` với danh tính tác giả cục bộ (`Huỳnh Tâm Trí <huynhtamtri2006-gif@users.noreply.github.com>`), kết nối `origin` tới repository trên.
+  - Giấy phép mã nguồn FallGuard AI (`LICENSE`, định danh `AGPL-3.0-only`) và tài liệu `docs/THIRD_PARTY_NOTICES.md` đã được thiết lập theo phê duyệt chính thức của người dùng để chuẩn bị Checkpoint 03.
 
 ---
 
@@ -74,13 +74,14 @@
 
 ## 5. Kế hoạch Tuân thủ Giấy phép (License Compliance Plan)
 
-### 5.1. Thời điểm rà soát giấy phép
-- **Xem xét và chốt phương án giấy phép `AGPL-3.0` TRƯỚC lần công khai mã nguồn đầu tiên** theo phương án sử dụng thư viện `ultralytics`, **không chờ đến Phase 7** mới bắt đầu xem xét.
-- **Chưa tự ý tạo tệp `LICENSE`** trong Phase 0.1 khi người dùng chưa phê duyệt chính thức.
+### 5.1. Trạng thái thiết lập giấy phép hiện hành (Bước 01.2B)
+- Người dùng đã chính thức phê duyệt áp dụng **GNU Affero General Public License v3.0** (định danh SPDX: **`AGPL-3.0-only`**) cho mã nguồn FallGuard AI trước lần công khai mã nguồn ứng dụng đầu tiên (Checkpoint 03).
+- Đã tạo tệp `LICENSE` chứa toàn văn tiếng Anh chính thức của GNU AGPL-3.0, cập nhật metadata `pyproject.toml` (`license = "AGPL-3.0-only"`, `license-files = ["LICENSE"]`), cập nhật `README.md` và lập `docs/THIRD_PARTY_NOTICES.md`.
+- Giấy phép `AGPL-3.0-only` chỉ áp dụng cho mã nguồn FallGuard AI, không áp dụng hồi tố cho dự án khác hay thay đổi giấy phép tài sản bên thứ ba.
 
 ### 5.2. Nguyên tắc tuân thủ toàn diện (Không chỉ tạo tệp `LICENSE`)
-- **Không coi việc tạo tệp `LICENSE` là đã bảo đảm tuân thủ toàn bộ nghĩa vụ bản quyền.**
-- Trước mỗi lần công bố mã nguồn/release, bắt buộc kiểm tra **riêng biệt** giấy phép của từng nhóm thành phần:
+- **Không coi việc tạo tệp `LICENSE` và `docs/THIRD_PARTY_NOTICES.md` là đã tự động bảo đảm tuân thủ toàn bộ nghĩa vụ pháp lý cho mọi phát hành trong tương lai.**
+- Trước mỗi lần công bố mã nguồn/release mới (đặc biệt khi triển khai dịch vụ mạng Backend/Dashboard ở Phase 5–6 chịu điều chỉnh của **AGPL-3.0 Section 13** hoặc khi phát sinh trọng số/dữ liệu huấn luyện), bắt buộc kiểm tra **riêng biệt** giấy phép của từng nhóm thành phần:
 
 | Nhóm thành phần | Giấy phép hiện hành | Nghĩa vụ & Ràng buộc thực tế |
 | :--- | :--- | :--- |

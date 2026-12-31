@@ -1,6 +1,6 @@
 # FallGuard AI — Hệ thống phát hiện người té ngã bằng AI qua camera thời gian thực
 
-> **Trạng thái hiện tại:** `Phase 1.1A — Hoàn tất review dependency & chuẩn bị Checkpoint 02 (chờ phê duyệt)` (Checkpoint tài liệu nền `bc2d0b8` đã đồng bộ trên GitHub; đã thiết lập `.venv` Python 3.12.10 theo quy trình hai bước CPU-first, vượt qua toàn bộ smoke test môi trường hiện tại và rà soát nguồn gốc phụ thuộc; **tái lập `.venv` mới từ đầu chưa chạy kiểm chứng (`NOT RUN`), chưa tải model YOLO, chưa triển khai mã nguồn ứng dụng, chưa bắt đầu Phase 1.2**).
+> **Trạng thái hiện tại:** `Bước 01.2B — Hoàn thành Phase 1.2 & 1.2A (20/20 Pytest PASS) và thiết lập giấy phép AGPL-3.0-only` (đã tải `yolov8n-pose.pt` cục bộ vào `models/` có xác minh SHA-256 — bị `.gitignore` loại trừ; đã xây dựng `configs/default.yaml`, `scripts/smoke_test_pose.py`, `tests/test_smoke_test_pose.py`, tệp `LICENSE` và `docs/THIRD_PARTY_NOTICES.md`; vượt qua Test A & Test B trên CPU và 20/20 bài Pytest; **kiểm tra symlink Windows thực tế chưa chạy, chưa xử lý video MP4/ByteTrack/Webcam, Phase 1.3 chưa bắt đầu**).
 
 > **Tuyên bố miễn trừ trách nhiệm:** FallGuard AI là **nguyên mẫu nghiên cứu (Research Prototype)** phục vụ mục đích học tập, thực nghiệm AI Engineering và xây dựng portfolio. Hệ thống **không phải thiết bị y tế**, không phải hệ thống an toàn đã được chứng nhận và **không thể thay thế hoàn toàn việc giám sát, hỗ trợ trực tiếp của con người**.
 
@@ -32,10 +32,10 @@ Té ngã là sự cố nguy hiểm đối với người cao tuổi hoặc ngư�
 
 ## 3. Phân biệt trạng thái triển khai
 
-| Nhóm hạng mục | Trạng thái hiện tại (Phase 1.1) |
+| Nhóm hạng mục | Trạng thái hiện tại (Phase 1.2 / 1.2A / 01.2B) |
 | :--- | :--- |
-| **Đã hoàn thành** | Kiểm tra môi trường & kiểm kê công cụ (Phase 0–0.1), bộ 15 tài liệu thiết kế/cấu hình nền tiếng Việt (Checkpoint GitHub `bc2d0b8`), khởi tạo môi trường ảo `.venv` độc lập (Python 3.12.10 CPU-first), cài đặt & smoke test bộ thư viện AI/CV/Dev cốt lõi (`torch 2.16.0+cpu`, `torchvision 0.29.2+cpu`, `ultralytics 8.4.268`, `opencv-python 5.1.0.95`, `numpy 2.5.5`, `PyYAML 6.0.5`, `pytest 9.2.0`, `ruff 0.17.8`), cùng bộ tệp tái lập (`requirements.txt`, `requirements-dev.txt`, `requirements-win-cpu.lock.txt`, `pyproject.toml`). |
-| **Chưa triển khai (Dự kiến từ Phase 1.2 đến Phase 7)** | Tải trọng số `yolov8n-pose.pt` & smoke test suy luận (Phase 1.2), Video Pipeline MP4/Webcam, mã nguồn Pose + ByteTrack & Benchmark FPS, Fall Detection Engine, Dataset & Evaluation, huấn luyện ML/DL, Backend FastAPI/SQLite/Video Stream/Telegram, Frontend React Dashboard & GitHub Actions CI. |
+| **Đã hoàn thành** | Kiểm tra môi trường & bộ 15 tài liệu thiết kế nền (Checkpoint `bc2d0b8`), môi trường `.venv` Python 3.12.10 CPU-first & bộ tệp tái lập (Checkpoint `2371fe1`), tải & xác minh SHA-256 `models/yolov8n-pose.pt` (cục bộ, gitignored), cấu hình `configs/default.yaml`, `scripts/smoke_test_pose.py`, `tests/test_smoke_test_pose.py` (20/20 Pytest PASS, vượt qua Test A/Test B trên CPU), thiết lập giấy phép `LICENSE` (`AGPL-3.0-only`) và `docs/THIRD_PARTY_NOTICES.md`. |
+| **Chưa triển khai (Dự kiến từ Phase 1.3 đến Phase 7)** | Video Pipeline MP4 (Phase 1.3), tích hợp single-pass `YOLOv8n-Pose + ByteTrack` (Phase 1.4), Webcam có phép (Phase 1.5), Benchmark FPS chính thức (Phase 1.6), Fall Detection Engine, Dataset & Evaluation, huấn luyện ML/DL, Backend FastAPI/SQLite/Video Stream/Telegram, Frontend React Dashboard & GitHub Actions CI. |
 
 ### Chức năng dự kiến — Nhóm MVP (Phase 1 đến Phase 5 cơ bản)
 - Nhận luồng video đầu vào ưu tiên từ **tệp video `.mp4`** (theo timeline video gốc) và hỗ trợ **webcam laptop** (tắt tự động mở mặc định `CAMERA_AUTOSTART=false`, chỉ mở khi người dùng cho phép).
@@ -90,8 +90,9 @@ Chi tiết kiến trúc 16 thành phần và toàn bộ 8 sơ đồ kỹ thuật
 | Phase | Tên giai đoạn | Trạng thái |
 | :--- | :--- | :--- |
 | **Phase 0 & 0.1 (+ 00.2–00.3)** | Khởi tạo, kiểm tra môi trường, nghiên cứu, review tài liệu & Checkpoint GitHub đầu tiên (`bc2d0b8`) | **Hoàn thành (VERIFIED)** |
-| **Phase 1.1 & 1.1A** | Thiết lập `.venv` Python 3.12.10 CPU-first, smoke test, review dependency & chuẩn bị Checkpoint 02 | **Hoàn thành — Chờ phê duyệt** |
-| **Phase 1.2–1.7** | Smoke Test `yolov8n-pose.pt`, Video MP4, Pose + ByteTrack, Webcam (có phép), Benchmark FPS & Review | Chưa bắt đầu |
+| **Phase 1.1 & 1.1A (+ 01.1B)** | Thiết lập `.venv` Python 3.12.10 CPU-first, review dependency & Checkpoint GitHub 02 (`2371fe1`) | **Hoàn thành (VERIFIED)** |
+| **Phase 1.2 & 1.2A (+ 01.2B)** | Tải & xác minh `yolov8n-pose.pt`, `configs/default.yaml`, `scripts/smoke_test_pose.py`, 20/20 Pytest PASS, thiết lập giấy phép `AGPL-3.0-only` & `docs/THIRD_PARTY_NOTICES.md` | **Hoàn thành — Chuẩn bị Checkpoint 03** |
+| **Phase 1.3–1.7** | Video MP4, Pose + ByteTrack, Webcam (có phép), Benchmark FPS & Review | Chưa bắt đầu |
 | **Phase 2** | Xây dựng Fall Detection Engine (Feature Extraction theo `dt`, State Machine & Event Lifecycle) | Chưa bắt đầu |
 | **Phase 3** | Chuẩn bị Dataset, Group Split chống leakage & đánh giá Baseline (Train/Validation) | Chưa bắt đầu |
 | **Phase 4** | EDA, huấn luyện & so sánh ML/DL (nghiên cứu nâng cao; khóa mô hình trước khi đánh giá Test) | Chưa bắt đầu |
@@ -114,6 +115,8 @@ Chi tiết từng giai đoạn (bao gồm 7 bước nhỏ Phase 1.1–1.7) xem t
 - [docs/TOOLING.md](docs/TOOLING.md) — Kiểm kê Extension, Skill và MCP Server.
 - [docs/DATASET.md](docs/DATASET.md) — Nghiên cứu dataset (tách bạch đã/chưa xác minh) và pipeline chống leakage.
 - [docs/EVALUATION.md](docs/EVALUATION.md) — Phương pháp đánh giá Frame/Clip/Event, 3 loại latency và bảo vệ tập Test.
+- [LICENSE](LICENSE) — Toàn văn giấy phép mã nguồn mở GNU AGPL-3.0 (`AGPL-3.0-only`) cho mã nguồn FallGuard AI.
+- [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md) — Thông báo bản quyền thư viện bên thứ ba, thông tin tải lại `yolov8n-pose.pt` và lưu ý tuân thủ.
 - [docs/GITHUB_PLAN.md](docs/GITHUB_PLAN.md) — Kế hoạch Git workflow, bảo mật công khai và tuân thủ giấy phép `AGPL-3.0`.
 - [docs/SECURITY_PRIVACY.md](docs/SECURITY_PRIVACY.md) — Chính sách quyền riêng tư camera, redaction secrets và giới hạn hệ thống.
 - [docs/REFERENCES.md](docs/REFERENCES.md) — Danh mục nguồn tài liệu chính thức kèm trạng thái xác minh.
@@ -129,7 +132,17 @@ Chi tiết từng giai đoạn (bao gồm 7 bước nhỏ Phase 1.1–1.7) xem t
 
 ---
 
-## 9. Thông tin người thực hiện
+## 9. Giấy phép và Ghi nhận thành phần bên thứ ba
+
+- **Giấy phép mã nguồn FallGuard AI:** **GNU Affero General Public License v3.0** (định danh SPDX: **`AGPL-3.0-only`**) — xem toàn văn pháp lý chính thức tại [LICENSE](LICENSE).
+- **Bản quyền mã nguồn dự án:** Copyright (C) 2026 **Huỳnh Tâm Trí**.
+- **Ghi nhận Ultralytics và YOLOv8n-Pose:** Dự án sử dụng thư viện **Ultralytics** (`ultralytics==8.4.268`) và mô hình tiền huấn luyện **YOLOv8n-Pose** (`yolov8n-pose.pt`, phát hành từ GitHub Releases chính thức `ultralytics/assets` tag `v8.4.0`) theo điều khoản **GNU AGPL-3.0** (hoặc Enterprise License của Ultralytics tại `https://www.ultralytics.com/license`). Tệp trọng số mô hình, ảnh kiểm thử và bộ dữ liệu **không** được phân phối trong Git repository này.
+- **Thành phần bên thứ ba khác:** Chi tiết phiên bản, giấy phép và hướng dẫn tải lại mô hình hợp lệ xem tại [docs/THIRD_PARTY_NOTICES.md](docs/THIRD_PARTY_NOTICES.md). Giấy phép `AGPL-3.0-only` của FallGuard AI không áp dụng cho tài sản bên thứ ba hay bất kỳ dự án độc lập nào khác.
+- **Giới hạn pháp lý & nghiên cứu:** FallGuard AI là **nguyên mẫu nghiên cứu học thuật**, **không phải thiết bị y tế** hay hệ thống an toàn đã được chứng nhận. Việc triển khai thành dịch vụ mạng công khai trong các giai đoạn sau cần tuân thủ đầy đủ nghĩa vụ cung cấp mã nguồn tương ứng theo Điều 13 của AGPL-3.0.
+
+---
+
+## 10. Thông tin người thực hiện
 
 - **Tác giả:** Huỳnh Tâm Trí
 - **Học vấn:** Sinh viên năm 3 ngành Khoa học dữ liệu — Trường Đại học Công Thương TP.HCM (HUIT)

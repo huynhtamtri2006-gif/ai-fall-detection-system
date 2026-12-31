@@ -1,0 +1,39 @@
+# ==============================================================================
+# FallGuard AI — Cấu hình mặc định cho mô hình Pose Estimation (Phase 1.2)
+#
+# QUY ƯỚC PHÂN TẦNG CẤU HÌNH:
+#   Tham số CLI > Biến môi trường tiến trình > .env > configs/default.yaml > Mặc định code
+#
+# Mọi đường dẫn tương đối trong tệp này được giải quyết theo thư mục gốc dự án
+# (PROJECT_ROOT), không phụ thuộc vào thư mục làm việc hiện hành (CWD).
+#
+# LƯU Ý KỸ THUẬT:
+# - `model.confidence` là ngưỡng độ tin cậy phát hiện đối tượng người (person/pose),
+#   KHÔNG phải xác suất té ngã.
+# - `visualization.keypoint_confidence_threshold` là ngưỡng độ tin cậy để vẽ từng
+#   điểm khớp cơ thể, KHÔNG phải ngưỡng kết luận tư thế hay té ngã.
+# - Chưa khai báo ngưỡng phát hiện té ngã (Fall Detection) tại Phase 1.2.
+# ==============================================================================
+
+model:
+  # Đường dẫn tương đối theo PROJECT_ROOT tới trọng số YOLOv8n-Pose chính thức
+  path: models/yolov8n-pose.pt
+  # Chế độ suy luận mặc định ưu tiên CPU-first
+  device: cpu
+  # Kích thước cạnh ảnh đầu vào khi suy luận (pixel)
+  imgsz: 640
+  # Ngưỡng độ tin cậy nhận diện người/pose (KHÔNG phải xác suất té ngã)
+  confidence: 0.25
+  # Số điểm khớp cơ thể theo chuẩn COCO Pose
+  expected_keypoints: 17
+
+visualization:
+  # Tùy chọn hiển thị khung bao (bounding box) và khung xương (skeleton)
+  show_bbox: true
+  show_skeleton: true
+  # Ngưỡng tối thiểu độ tin cậy điểm khớp khi vẽ điểm và đoạn nối khung xương
+  keypoint_confidence_threshold: 0.25
+
+runtime:
+  # Mặc định không tự động lưu tệp đầu ra để tránh sinh artifacts ngoài dự kiến
+  save_outputs: false

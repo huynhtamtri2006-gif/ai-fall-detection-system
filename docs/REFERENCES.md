@@ -1,6 +1,6 @@
 # TÀI LIỆU VÀ NGUỒN THAM KHẢO CHÍNH THỨC — FALLGUARD AI
 
-Danh mục tài liệu kỹ thuật, bài báo khoa học, bộ dữ liệu và nguồn công cụ đã đối chiếu cho dự án **FallGuard AI** (cập nhật hoàn thiện tại **Phase 0.1**).
+Danh mục tài liệu kỹ thuật, bài báo khoa học, bộ dữ liệu và nguồn công cụ đã đối chiếu cho dự án **FallGuard AI** (cập nhật đồng bộ tại **Bước 01.2B**).
 
 - **Ngày truy cập và đối chiếu thực tế:** 31/12/2026
 
@@ -29,9 +29,9 @@ Danh mục tài liệu kỹ thuật, bài báo khoa học, bộ dữ liệu và 
      - Biến `YOLO_CONFIG_DIR` dùng để định hướng thư mục cấu hình/cache của Ultralytics vào phạm vi workspace (`.cache/ultralytics`).
 
 3. **Ultralytics Licensing (GNU AGPL-3.0 & Enterprise License)**
-   - **Đường dẫn chính thức:** `https://docs.ultralytics.com/help/FAQ/` và `https://github.com/ultralytics/ultralytics/blob/main/LICENSE`
+   - **Đường dẫn chính thức:** `https://www.ultralytics.com/license`, `https://docs.ultralytics.com/help/FAQ/` và `https://github.com/ultralytics/ultralytics/blob/main/LICENSE`
    - **Trạng thái xác minh:** `VERIFIED` (31/12/2026).
-   - **Nội dung tham khảo:** Toàn bộ thư viện `ultralytics` và trọng số `yolov8n-pose.pt` phát hành theo **GNU AGPL-3.0** (trừ khi mua Enterprise License), là cơ sở để xem xét `AGPL-3.0` trước lần công khai mã nguồn đầu tiên.
+   - **Nội dung tham khảo:** Toàn bộ thư viện `ultralytics`, các trọng số tiền huấn luyện (như `yolov8n-pose.pt`, GitHub Releases `ultralytics/assets` tag `v8.4.0`) và sản phẩm dẫn xuất mã nguồn mở chịu điều chỉnh của **GNU AGPL-3.0** (hoặc Enterprise License). Là căn cứ để FallGuard AI áp dụng `AGPL-3.0-only` cho mã nguồn dự án từ Bước 01.2B.
 
 4. **ByteTrack Foundational Paper (ECCV 2022)**
    - **Trích dẫn:** Yifu Zhang, Peize Sun, Yi Jiang, Dongdong Yu, Fucheng Weng, Zehuan Yuan, Ping Luo, Wenyu Liu, Xinggang Wang, *"ByteTrack: Multi-Object Tracking by Associating Every Detection Box"*, ECCV 2022 (`https://arxiv.org/abs/2110.06864`, mã nguồn gốc MIT: `https://github.com/ifzhang/ByteTrack`).
@@ -95,3 +95,6 @@ Danh mục tài liệu kỹ thuật, bài báo khoa học, bộ dữ liệu và 
 15. **Conventional Commits Specification**
     - **Đường dẫn chính thức:** `https://www.conventionalcommits.org/`
     - **Trạng thái xác minh:** `VERIFIED` (31/12/2026).
+16. **GNU Affero General Public License v3.0 (FSF, OSI & SPDX)**
+    - **Đường dẫn chính thức:** `https://www.gnu.org/licenses/agpl-3.0.txt`, `https://opensource.org/license/agpl-3-0`, `https://spdx.org/licenses/AGPL-3.0-only.html` và GitHub Licenses API `https://api.github.com/licenses/agpl-3.0`
+    - **Trạng thái xác minh:** `VERIFIED` (31/12/2026) — Đã xác minh định danh `AGPL-3.0-only` và nghĩa vụ Điều 13 (Remote Network Interaction). Lưu ý kỹ thuật: khi truy cập trực tiếp `gnu.org/licenses/agpl-3.0.txt` bằng client tự động (`python-requests`) gặp HTTP `403`, nên bản toàn văn tiếng Anh trong tệp `LICENSE` được tải trực tiếp từ GitHub Licenses API (`https://api.github.com/licenses/agpl-3.0`, 34.523 byte, 661 dòng) và đối chiếu trùng khớp byte-for-byte với bản `LICENSE` đi kèm gói `ultralytics-platform`/`ultralytics-thop` cùng đối chiếu nội dung với `ultralytics`.
