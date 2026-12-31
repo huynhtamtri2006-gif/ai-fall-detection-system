@@ -1,0 +1,119 @@
+# ==============================================================================
+# FallGuard AI — Cấu hình loại trừ tệp Git (.gitignore)
+# Cập nhật Phase 0.1: Bổ sung file phụ SQLite, runtime data, cache cục bộ & artifacts
+#
+# LƯU Ý QUAN TRỌNG:
+# `.gitignore` CHỈ chặn các tệp chưa được Git theo dõi (untracked).
+# Nó KHÔNG bảo vệ tệp nhạy cảm nếu tệp đó đã từng bị `git add` / commit trước đó.
+# Luôn kiểm tra `git status`, `git diff --cached` và `git ls-files` trước mọi commit.
+# ==============================================================================
+
+# --- Biến môi trường & thông tin nhạy cảm (Secrets) ---
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.secret
+credentials.json
+secrets.yaml
+secrets.yml
+
+# --- Môi trường ảo, cache cục bộ & tệp biên dịch Python ---
+.venv/
+venv/
+ENV/
+env/
+.cache/
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# --- Jupyter Notebook checkpoints ---
+.ipynb_checkpoints/
+
+# --- Frontend (Node.js / Vite / React) ---
+frontend/node_modules/
+node_modules/
+frontend/dist/
+frontend/.vite/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# --- Dữ liệu runtime cục bộ, SQLite & tệp phụ WAL/SHM/Journal ---
+data/
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.log
+logs/
+
+# --- Dataset thô, đã xử lý & video cá nhân (không phân phối lại qua Git) ---
+# Lưu ý: Tài liệu mô tả, manifest JSON hoặc split JSON an toàn vẫn có thể commit có kiểm soát
+datasets/raw/
+datasets/processed/
+datasets/private/
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.flv
+*.wmv
+*.zip
+*.tar
+*.tar.gz
+*.7z
+*.rar
+
+# --- Trọng số & artifacts mô hình (không commit lên Git) ---
+models/*.pt
+models/*.pth
+models/*.onnx
+models/*.engine
+models/*.pkl
+models/*.joblib
+models/*.h5
+*.pt
+*.pth
+*.onnx
+*.pkl
+*.joblib
+*.h5
+
+# --- Kết quả chạy tạm, ảnh chụp cá nhân & debug frames ---
+results/tmp/
+results/snapshots/
+results/debug/
+runs/
+tmp/
+temp/
+
+# --- Tệp hệ điều hành & IDE ---
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*.log
+.idea/
+*.swp
+*.swo
+*~
