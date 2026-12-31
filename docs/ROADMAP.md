@@ -51,13 +51,15 @@ Nguyên tắc xuyên suốt: **Hoàn thành và nghiệm thu từng giai đoạn
 - **Sản phẩm bàn giao:** `configs/default.yaml`, `models/yolov8n-pose.pt` (local, gitignored), `scripts/smoke_test_pose.py`, unit test cơ bản cho cấu hình & loader.
 - **Tiêu chí nghiệm thu & Checkpoint:** Nạp model thành công từ `models/`, không có lời gọi `pip install` ẩn nào xảy ra, test smoke đạt `PASS`.
 
-### Phase 1.3 — Video Pipeline (Ưu tiên tệp video MP4 trước)
-- **Mục tiêu:** Xây dựng mô-đun đọc nguồn video chuẩn hóa với timeline chính xác (`source_pts_sec` cho MP4), `camera_session_id`, tắt tự động mở webcam (`CAMERA_AUTOSTART=false`) và xử lý lỗi an toàn.
-- **Nhiệm vụ:**
-  - Xây dựng `backend/core/video_source.py` hỗ trợ đọc tệp `.mp4` (lấy timestamp theo timeline video gốc, không dùng tốc độ vòng lặp CPU), chuẩn hóa resize và bắt lỗi nguồn không tồn tại/hết frame/hỏng frame.
-  - Viết unit test kiểm tra vòng đời mở/đóng nguồn, gán `camera_session_id`, tính `dt` theo timeline MP4 và xử lý lỗi file không tồn tại.
-- **Sản phẩm bàn giao:** `backend/core/video_source.py`, `tests/test_video_source.py`.
-- **Tiêu chí nghiệm thu & Checkpoint:** Đọc mượt video MP4 kiểm thử, timestamp phản ánh đúng dòng thời gian gốc của video, unit tests đạt `PASS`.
+### Phase 1.3 — Video Pipeline (Ưu tiên tệp video MP4 trước) — `COMPLETED, PENDING USER ACCEPTANCE`
+- **Mục tiêu:** Xây dựng mô-đun đọc nguồn video MP4 cục bộ tuần tự từng khung hình, tích hợp suy luận `YOLOv8n-Pose` trên CPU (nạp 1 lần/phiên, suy luận 1 lần/frame), kiểm tra chất lượng 17 keypoints, cung cấp CLI và quy trình Feature Branch + Draft Pull Request.
+- **Nhiệm vụ đã triển khai trên nhánh `feat/phase-1.3-video-pipeline`:**
+  - Tách tối thiểu tiện ích Pose dùng chung vào `backend/core/pose_utils.py` (giữ nguyên 100% tương thích với `scripts/smoke_test_pose.py` và 20 bài test Phase 1.2A).
+  - Xây dựng `backend/core/video_source.py` (`MP4VideoSource`): chỉ chấp nhận `.mp4` cục bộ (từ chối camera index/URL/RTSP), trích xuất metadata, gán `camera_session_id`, phân tách timestamp container vs ước tính FPS vs không khả dụng, giải phóng `VideoCapture` an toàn.
+  - Xây dựng `backend/core/video_pipeline.py` (`VideoPosePipeline`) và CLI `scripts/demo_video.py` (`--video`, `--max-frames`, `--preview`, `--save-output`, `--confidence`, `--imgsz`), mặc định không lưu video và không bật preview, chặn ghi ngoài `results/tmp/` và không vẽ nhãn `NORMAL`/`FALL`.
+  - Viết `tests/test_video_source.py` và `tests/test_video_pipeline.py` (tổng **56/56 Pytest PASS**, Ruff/py_compile/pip check = 0) và kiểm thử toàn bộ 2 video MP4 thực tế (`video_test_1.mp4` 196 frame, `video_test_2.mp4` 345 frame) trên CPU.
+- **Sản phẩm bàn giao:** `backend/core/pose_utils.py`, `backend/core/video_source.py`, `backend/core/video_pipeline.py`, `scripts/demo_video.py`, `tests/test_video_source.py`, `tests/test_video_pipeline.py`, cập nhật tài liệu & Draft Pull Request về `main`.
+- **Tiêu chí nghiệm thu & Điểm dừng:** Chờ người dùng nghiệm thu và phê duyệt merge PR; **chưa bắt đầu Phase 1.4 (`ByteTrack`)**.
 
 ### Phase 1.4 — Pose Estimation & Tracking (Single-Pass `YOLOv8n-Pose` + `ByteTrack`)
 - **Mục tiêu:** Tích hợp một lần suy luận duy nhất mỗi frame bằng `model.track(persist=True, tracker="bytetrack.yaml")`, vẽ overlay trực quan và xử lý toàn bộ tình huống biên của tracker.

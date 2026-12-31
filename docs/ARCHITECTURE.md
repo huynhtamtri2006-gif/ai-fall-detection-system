@@ -1,6 +1,6 @@
 # KIẾN TRÚC HỆ THỐNG VÀ SƠ ĐỒ LUỒNG — FALLGUARD AI
 
-Tài liệu này mô tả kiến trúc phần mềm, quy trình xử lý AI/Computer Vision, thiết kế State Machine & Event Lifecycle, luồng Video Stream / WebSocket, quy tắc cấu hình và 8 sơ đồ luồng Mermaid chính thức của dự án **FallGuard AI** (cập nhật hoàn thiện tại **Phase 0.1**).
+Tài liệu này mô tả kiến trúc phần mềm, quy trình xử lý AI/Computer Vision, thiết kế State Machine & Event Lifecycle, luồng Video Stream / WebSocket, quy tắc cấu hình và 8 sơ đồ luồng Mermaid chính thức của dự án **FallGuard AI** (cập nhật đồng bộ triển khai Video Pipeline MP4 tại **Phase 1.3**).
 
 ---
 
@@ -56,6 +56,15 @@ Hệ thống bắt buộc tách bạch **4 loại mốc thời gian khác nhau**
 
 - **Tính vận tốc theo `dt` thực tế:** Mọi đặc trưng vận tốc dọc (`Vertical Velocity`) và tốc độ biến thiên góc thân đều tính theo `dt > 0` từ timeline nguồn (có ngưỡng chặn khi `dt` bất thường hoặc mất khung hình kéo dài).
 - **Quản lý `TemporalBuffer` có giới hạn:** Mỗi track chỉ giữ cửa sổ lịch sử giới hạn theo thời lượng/số khung hình cấu hình trong YAML; tự động dọn dẹp các track hết hạn (`track_ttl_sec`) để tránh rò rỉ bộ nhớ RAM.
+
+### 2.3.1. Kiến trúc triển khai thực tế của Video Pipeline MP4 (Phase 1.3)
+
+Ở Phase 1.3, đường ống xử lý video MP4 cục bộ (chưa tích hợp Tracking và Fall Detection) được triển khai theo 4 mô-đun tách biệt rõ trách nhiệm:
+
+1. **`backend/core/pose_utils.py`:** Tách tối thiểu các tiện ích dùng chung từ `scripts/smoke_test_pose.py` gồm đọc cấu hình (`YAML`/`.env`/`CLI`), kiểm soát `YOLO_AUTOINSTALL=False` và cache trong `.cache/`, bảo vệ đường dẫn đầu ra trong `results/tmp/` (chặn path traversal, symlink/junction và ghi đè nguồn), nạp `models/yolov8n-pose.pt` CPU-only, suy luận 1 lần/khung hình (`run_single_inference`), kiểm tra chặt cấu trúc Pose (`inspect_pose_result`) và vẽ khung bao/khung xương (`render_annotated_image`).
+2. **`backend/core/video_source.py` (`MP4VideoSource`):** Đọc tuần tự từng khung hình tệp `.mp4` cục bộ bằng `cv2.VideoCapture` (không nạp toàn bộ video vào RAM, từ chối camera index/URL/RTSP, không tự động mở webcam khi lỗi). Xác định timestamp theo thứ tự ưu tiên: `CAP_PROP_POS_MSEC` khả dụng -> ước tính `frame_index / fps` (chỉ khi FPS metadata hợp lệ và đánh dấu `timestamp_is_estimated=True`) -> `None` (`unavailable`), và luôn gọi `cap.release()` qua context manager/`finally`.
+3. **`backend/core/video_pipeline.py` (`VideoPosePipeline`):** Nạp mô hình đúng 1 lần mỗi phiên, chạy suy luận 1 lần/frame trên CPU, tổng hợp số liệu trực tuyến với bộ nhớ $O(1)$ theo độ dài video, vẽ overlay (`Frame`, timestamp, `Persons` — không gán nhãn `NORMAL`/`FALL`), hỗ trợ tùy chọn `--preview` và ghi `cv2.VideoWriter` an toàn trong `results/tmp/`, luôn giải phóng toàn bộ tài nguyên khi kết thúc, nhấn `Q`, `Ctrl+C` hoặc ngoại lệ.
+4. **`scripts/demo_video.py`:** Giao diện dòng lệnh tái sử dụng trực tiếp `VideoPosePipeline` với mặc định không mở preview và không lưu tệp đầu ra.
 
 ### 2.4. State Machine 5 trạng thái và Vòng đời sự kiện (Event Lifecycle)
 

@@ -4,10 +4,11 @@
 - **Workspace:** `<PROJECT_ROOT>` (thư mục gốc độc lập của dự án `ai-fall-detection-system`)
 - **Repository GitHub:** `https://github.com/huynhtamtri2006-gif/ai-fall-detection-system` (Chế độ: `Public`)
 - **Nhánh chính:** `main`
-- **Checkpoint GitHub gần nhất đã đồng bộ:** `2371fe1` (`2371fe177a1dcc03b2cc1a1337347456227f707a` — `build: thiết lập và hoàn thiện môi trường AI CPU-first`, Checkpoint 02 đã xác minh đồng bộ 100%)
-- **Giai đoạn hiện tại:** `Bước 01.2B — Thiết lập giấy phép AGPL-3.0 và chuẩn bị đồng bộ GitHub Checkpoint 03`
-- **Trạng thái hiện hành:** `Phase 1.2 & 1.2A đã được nghiệm thu (20/20 Pytest PASS); Bước 01.2B đã được người dùng phê duyệt tạo LICENSE (AGPL-3.0-only), docs/THIRD_PARTY_NOTICES.md và đồng bộ Checkpoint 03 sau khi vượt qua kiểm thử hồi quy và kiểm tra bảo mật; Phase 1.3 CHƯA bắt đầu.`
-- **Xác minh đồng bộ Git:** Sau khi commit và push Checkpoint 03, đối chiếu hash cục bộ và từ xa bằng `git rev-parse HEAD` và `git ls-remote origin refs/heads/main` (không ghi trước commit hash hay trạng thái push thành công vào tệp này trước khi thực thi).
+- **Checkpoint GitHub gần nhất trên `main`:** `190b7fa` (`190b7fa9ca8234640dba0ce0b313fc9340f5677c` — `feat: hoàn thiện kiểm thử YOLOv8n-Pose và áp dụng giấy phép AGPL-3.0`, Checkpoint 03 đã xác minh đồng bộ 100%, tổng `3` commit trên `main`)
+- **Nhánh làm việc hiện tại:** `feat/phase-1.3-video-pipeline` (tạo từ `main` sạch tại `190b7fa`)
+- **Giai đoạn hiện tại:** `Phase 1.3 — Xây dựng pipeline xử lý video MP4 bằng YOLOv8n-Pose trên CPU`
+- **Trạng thái hiện hành:** `Phase 1.3 — COMPLETED, PENDING USER ACCEPTANCE` (56/56 Pytest PASS, Ruff/py_compile/pip check = 0, hoàn thành kiểm thử toàn bộ 2 video MP4 thực tế trên CPU; chuẩn bị commit, push Feature Branch và mở Draft Pull Request về `main`; **Phase 1.4 CHƯA bắt đầu**).
+- **Xác minh đồng bộ Git:** Không ghi trước commit hash hay trạng thái push/PR thành công của nhánh `feat/phase-1.3-video-pipeline` trước khi thực thi; đối chiếu thực tế qua `git rev-parse HEAD` và `git ls-remote origin`.
 
 ---
 
@@ -21,8 +22,9 @@
 | **Bước 01.1B** | Đồng bộ GitHub Checkpoint 02 (`2371fe1`) | `COMPLETED (VERIFIED)` |
 | **Phase 1.2** | Tải `yolov8n-pose.pt`, tạo `configs/default.yaml`, viết `scripts/smoke_test_pose.py`, chạy Test A/B & kiểm tra chất lượng mã | `COMPLETED (ACCEPTED)` |
 | **Phase 1.2A** | Hiệu chỉnh kiểm tra shape/confidence/Test A-B/`YOLO_AUTOINSTALL`/`--save-output`/CLI và bổ sung edge case tests (20/20 Pytest PASS) | `COMPLETED (ACCEPTED)` |
-| **Bước 01.2B** | Thiết lập giấy phép `AGPL-3.0-only` (`LICENSE`), `docs/THIRD_PARTY_NOTICES.md`, đồng bộ tài liệu & chuẩn bị đồng bộ GitHub Checkpoint 03 | `IN PROGRESS — Được phê duyệt thực thi` |
-| **Phase 1.3** | Video Pipeline đọc tệp MP4 theo timeline nguồn | `NOT STARTED` |
+| **Bước 01.2B** | Thiết lập giấy phép `AGPL-3.0-only` (`LICENSE`), `docs/THIRD_PARTY_NOTICES.md`, đồng bộ tài liệu & đồng bộ GitHub Checkpoint 03 (`190b7fa`) | `COMPLETED (VERIFIED)` |
+| **Phase 1.3** | Xây dựng pipeline xử lý video MP4 cục bộ bằng OpenCV + YOLOv8n-Pose CPU (`video_source.py`, `video_pipeline.py`, `demo_video.py`, 56/56 Pytest PASS & 2 video thực tế) | `COMPLETED — PENDING USER ACCEPTANCE` |
+| **Phase 1.4** | Tích hợp Pose Estimation & Tracking (`ByteTrack`) single-pass | `NOT STARTED` |
 
 ---
 
@@ -50,41 +52,43 @@
   - **Đồng bộ CLI parser:** Bổ sung `--model-path`, `--device`, `--imgsz`, `--confidence` vào `parse_args()` và truyền vào `load_config()`.
   - **Kiểm thử hồi quy Phase 1.2A:** Tổng **20/20 bài Pytest PASS** (`19` Config/Security/Edge-Case Unit tests + `1` Real CPU Model Integration test, `0` failed, `0` skipped); `ruff check` = 0, `ruff format --check` = 0, `py_compile` = 0, `pip check` = 0; smoke test thực tế đạt Test A `PASS` (0 người, ~132 ms) và Test B `PASS` (4 người × 17 keypoints, ~70 ms).
 
-- **Bước 01.2B (Thiết lập giấy phép `AGPL-3.0-only` và chuẩn bị Checkpoint 03):**
-  - **Xác minh giấy phép:** Đối chiếu nguồn chính thức Ultralytics (`ultralytics.com/license`), FSF (`gnu.org/licenses/agpl-3.0.txt`), OSI (`opensource.org/license/agpl-3-0`), SPDX (`AGPL-3.0-only`) và metadata thực tế của toàn bộ 38 gói trong `.venv`. Ghi nhận ranh giới rõ ràng giữa mã nguồn FallGuard AI, thư viện bên thứ ba, trọng số mô hình và dữ liệu/ảnh mẫu.
-  - **Tạo `LICENSE`:** Chứa toàn văn tiếng Anh GNU Affero General Public License v3.0 (34.523 byte, 661 dòng, tải trực tiếp từ GitHub Licenses API `https://api.github.com/licenses/agpl-3.0` do `gnu.org` trả HTTP 403 với client tự động, đã đối chiếu trùng khớp byte-for-byte với bản `LICENSE` trong `ultralytics-platform`/`ultralytics-thop`, SHA-256 `8486a10c4393cee1c25392769ddd3b2d6c242d6ec7928e1414efff7dfb2f07ef`).
-  - **Cập nhật metadata & tài liệu:** Cập nhật `pyproject.toml` (`license = "AGPL-3.0-only"`, `license-files = ["LICENSE"]`, không thay đổi dependency hay thêm build backend), tạo `docs/THIRD_PARTY_NOTICES.md`, đồng bộ `README.md`, `AGENTS.md`, `docs/GITHUB_PLAN.md`, `docs/REFERENCES.md` và `progress.md`.
-  - **Chuẩn bị Checkpoint 03:** Chỉ stage tường minh các tệp mã nguồn, cấu hình, tài liệu và giấy phép đã được rà soát; không stage `.venv/`, `.cache/`, `models/*.pt`, `results/tmp/` hay `.env`.
+- **Phase 1.3 (Pipeline xử lý video MP4 với YOLOv8n-Pose trên CPU — nhánh `feat/phase-1.3-video-pipeline`):** `COMPLETED — PENDING USER ACCEPTANCE`
+  - **TASK 01–03 (Khôi phục Checkpoint 03, kiểm tra 2 video MP4 & tạo Feature Branch):** `PASS` — Xác minh `main` trùng `190b7fa`, `.venv` Python 3.12.10 (38 gói, `pip check` = 0), SHA-256 `models/yolov8n-pose.pt` khớp tuyệt đối; xác minh `video_test_1.mp4` (`2.44 MB`, `1280×720`, `25.000 FPS`, `196` frame) và `video_test_2.mp4` (`4.29 MB`, `1280×720`, `29.970 FPS`, `345` frame) đọc liên tục 100% và được `.gitignore` bảo vệ; tạo nhánh `feat/phase-1.3-video-pipeline`.
+  - **TASK 04–06 (Module Video Source, Video Pipeline & CLI):** `PASS` — Tách tối thiểu tiện ích Pose dùng chung vào `backend/core/pose_utils.py` (bổ sung kiểm tra junction/symlink và `validate_video_output_path`), giữ 100% tương thích cho `scripts/smoke_test_pose.py`; xây dựng `backend/core/video_source.py` (chỉ nhận `.mp4` cục bộ, chặn camera index/URL/RTSP, phân tách timestamp container/ước tính FPS/không khả dụng, giải phóng `VideoCapture`), `backend/core/video_pipeline.py` (nạp model 1 lần/phiên, suy luận 1 lần/frame trên CPU, kiểm tra 17 keypoints/NaN/Inf/khoảng confidence, O(1) bộ nhớ, overlay không gán nhãn `NORMAL`/`FALL`, `VideoWriter` tùy chọn chỉ trong `results/tmp/`), và CLI `scripts/demo_video.py`.
+  - **TASK 07 & 09 (Kiểm thử tự động & Chất lượng mã):** `PASS` — Tổng **56/56 bài Pytest PASS** (`20` bài hồi quy Phase 1.2A + `36` bài mới trong `tests/test_video_source.py` và `tests/test_video_pipeline.py`, `0` failed, `0` skipped); `ruff check` = 0, `ruff format --check` = 0, `py_compile` = 0, `pip check` = 0; kiểm thử hồi quy `scripts/smoke_test_pose.py` đạt Test A `PASS` (0 người) & Test B `PASS` (4 người × 17 keypoints).
+  - **TASK 08 (Kiểm thử hai video MP4 thực tế — Chạy toàn bộ khung hình trên CPU, headless + lưu video chú thích):** `PASS` (GUI `--preview`: `NOT RUN`)
+    - **Video 01 (`results/tmp/video_test_1.mp4`):** `196/196` frame đọc/suy luận/cấu trúc hợp lệ (`196` frame có người, `0` frame không người, tối đa `1` người/frame, tổng `196` lượt phát hiện — không phải số người duy nhất, `196/196` đủ 17 keypoints, trung bình `17.00/17` tọa độ hợp lệ và `11.17/17` keypoints đạt ngưỡng conf `0.25`, `196/196` timestamp container, suy luận CPU TB `99.76 ms/frame`, tổng thời gian xử lý `23.59s`, `0` lỗi). Video chú thích: `results/tmp/video_test_1_annotated.mp4` (`4.13 MB`, gitignored).
+    - **Video 02 (`results/tmp/video_test_2.mp4`):** `345/345` frame đọc/suy luận/cấu trúc hợp lệ (`345` frame có người, `0` frame không người, tối đa `8` người/frame, tổng `1.305` lượt phát hiện — không phải số người duy nhất, `1.305/1.305` đủ 17 keypoints, trung bình `17.00/17` tọa độ hợp lệ và `13.37/17` keypoints đạt ngưỡng conf `0.25`, `345/345` timestamp container, suy luận CPU TB `71.20 ms/frame`, tổng thời gian xử lý `31.23s`, `0` lỗi). Video chú thích: `results/tmp/video_test_2_annotated.mp4` (`12.60 MB`, gitignored).
 
 ---
 
-## 3. Danh sách tệp trong phạm vi Phase 1.2, 1.2A & Bước 01.2B (Chuẩn bị Checkpoint 03)
+## 3. Danh sách tệp trong phạm vi Phase 1.3 (nhánh `feat/phase-1.3-video-pipeline`)
 
-- **Tạo mới (được phê duyệt đưa vào Checkpoint 03):**
-  1. `LICENSE` — Toàn văn tiếng Anh chính thức GNU Affero General Public License v3.0 (`AGPL-3.0-only`).
-  2. `docs/THIRD_PARTY_NOTICES.md` — Thông báo bản quyền 38 gói thư viện bên thứ ba, thông tin tải lại `yolov8n-pose.pt` và phạm vi tuân thủ.
-  3. `configs/default.yaml` — Cấu hình YAML nền cho mô hình Pose Estimation CPU.
-  4. `scripts/smoke_test_pose.py` — Script smoke test CPU cho Test A & Test B (đã hoàn thiện xử lý biên và bảo vệ đường dẫn ở 1.2A).
-  5. `tests/test_smoke_test_pose.py` — Bộ 20 bài kiểm thử (Config/Security, Edge Case Unit và Real CPU Model Integration).
-- **Cập nhật (được phê duyệt đưa vào Checkpoint 03):**
-  6. `pyproject.toml` — Đăng ký marker `integration` cho Pytest và bổ sung metadata giấy phép `AGPL-3.0-only`.
-  7. `README.md` — Cập nhật trạng thái Phase 1.2/1.2A/01.2B, mục Giấy phép `AGPL-3.0-only`, ghi nhận Ultralytics & tuyên bố miễn trừ.
-  8. `AGENTS.md` — Đồng bộ trạng thái repository và quy định duy trì tuân thủ `AGPL-3.0-only`.
-  9. `docs/GITHUB_PLAN.md` — Cập nhật trạng thái thiết lập `LICENSE` và nguyên tắc tuân thủ liên tục (kể cả Section 13).
-  10. `docs/REFERENCES.md` — Bổ sung nguồn giấy phép chính thức Ultralytics, FSF, OSI, SPDX và GitHub Licenses API.
-  11. `progress.md` — Ghi nhận kết quả Phase 1.2, 1.2A và Bước 01.2B.
+- **Tạo mới (được đưa vào Feature Branch & Draft PR):**
+  1. `backend/__init__.py` & `backend/core/__init__.py` — Khởi tạo gói `backend.core`.
+  2. `backend/core/pose_utils.py` — Tiện ích cấu hình, bảo vệ đường dẫn và suy luận Pose dùng chung.
+  3. `backend/core/video_source.py` — Trình đọc video MP4 cục bộ tuần tự từng frame theo timeline nguồn.
+  4. `backend/core/video_pipeline.py` — Pipeline YOLOv8n-Pose cho video MP4, vẽ overlay và ghi VideoWriter an toàn.
+  5. `scripts/demo_video.py` — CLI xử lý video MP4 (`--video`, `--max-frames`, `--preview`, `--save-output`, `--confidence`, `--imgsz`).
+  6. `tests/test_video_source.py` — Kiểm thử đơn vị và bảo mật cho nguồn video MP4.
+  7. `tests/test_video_pipeline.py` — Kiểm thử pipeline, bảo mật đường dẫn, CLI và tích hợp trên clip MP4 giả lập.
+- **Cập nhật (được đưa vào Feature Branch & Draft PR):**
+  8. `scripts/smoke_test_pose.py` — Tái sử dụng `backend/core/pose_utils.py`, giữ nguyên 100% hành vi và 20/20 bài test Phase 1.2A.
+  9. `README.md`, `progress.md`, `AGENTS.md`, `docs/ARCHITECTURE.md`, `docs/ROADMAP.md`, `docs/GITHUB_PLAN.md`, `docs/EVALUATION.md` — Đồng bộ tài liệu Phase 1.3 và quy trình Feature Branch + Draft PR.
 - **Tệp cục bộ tiếp tục bị `.gitignore` bảo vệ (TUYỆT ĐỐI KHÔNG commit lên GitHub):**
   - `models/yolov8n-pose.pt` (6.52 MB)
-  - `results/tmp/smoke_test_pose_bus.jpg` (358.79 KB)
+  - `results/tmp/video_test_1.mp4`, `results/tmp/video_test_2.mp4` (video nguồn người dùng)
+  - `results/tmp/video_test_1_annotated.mp4`, `results/tmp/video_test_2_annotated.mp4` (video chú thích)
+  - `results/tmp/smoke_test_pose_bus.jpg`, `results/tmp/anh_test.jpg`
   - `.venv/`, `.cache/`
 
 ---
 
 ## 4. Nội dung chưa xác minh (`UNVERIFIED` / `NOT RUN`) & Điều kiện dừng
 
-- **Kiểm tra symlink Windows thực tế (`--save-output`):** `NOT RUN` (tạo symlink trên Windows cần quyền Administrator/Developer Mode, không sử dụng quyền Administrator theo quy định dự án; mới kiểm thử bằng mock trong unit test).
-- **Tuân thủ pháp lý toàn diện cho các release/triển khai tương lai:** `UNVERIFIED` — Việc tạo `LICENSE` và `docs/THIRD_PARTY_NOTICES.md` đáp ứng minh bạch cho phạm vi mã nguồn Checkpoint 03, nhưng khi triển khai dịch vụ mạng Backend/Dashboard (Phase 5–6) phải kiểm tra thực thi **AGPL-3.0 Section 13** và khi huấn luyện/phân phối trọng số mô hình phải kiểm tra lại điều khoản Ultralytics cùng giấy phép dữ liệu (`CC BY-NC-SA 4.0`).
-- **Độ chính xác phát hiện té ngã & Benchmark FPS chính thức:** `NOT RUN` (chưa đến giai đoạn đánh giá/benchmark Phase 1.6 & Phase 3).
-- **Xử lý video MP4 (Phase 1.3), ByteTrack (Phase 1.4), Webcam (Phase 1.5), Fall Detection Engine (Phase 2):** `NOT RUN` / `NOT STARTED`.
-- **Tái lập `.venv` mới từ đầu & đa hệ điều hành:** Vẫn giữ trạng thái `NOT RUN` / `UNVERIFIED`.
-- **Điểm dừng bắt buộc:** Sau khi hoàn tất Checkpoint GitHub 03 (nếu đủ toàn bộ điều kiện kiểm thử và bảo mật), DỪNG LẠI chờ nghiệm thu; **không** tự động bắt đầu Phase 1.3.
+- **Hiển thị cửa sổ GUI (`--preview`) trên màn hình thực tế:** `NOT RUN` (chạy kiểm thử headless + xác minh video chú thích MP4 trong `results/tmp/`; logic nhấn `Q` và đóng cửa sổ đã có unit test).
+- **Kiểm tra symlink/junction Windows thực tế:** `NOT RUN` (cần quyền Administrator/Developer Mode trên Windows; đã kiểm thử qua mock trong unit test).
+- **Tracking (`ByteTrack` — Phase 1.4), Webcam (Phase 1.5), Benchmark FPS chính thức (Phase 1.6), Fall Detection Engine (Phase 2):** `NOT RUN` / `NOT STARTED`.
+- **Precision/Recall/mAP/F1 phát hiện té ngã:** `NOT RUN` (chưa có nhãn ground truth và chưa triển khai thuật toán phát hiện té ngã).
+- **Tuân thủ pháp lý toàn diện cho dịch vụ mạng/phát hành tương lai (AGPL-3.0 Section 13) & tái lập `.venv` mới từ đầu:** `UNVERIFIED` / `NOT RUN`.
+- **Điểm dừng bắt buộc:** Sau khi push `feat/phase-1.3-video-pipeline` và tạo Draft Pull Request (nếu công cụ khả dụng), DỪNG LẠI chờ người dùng nghiệm thu và phê duyệt merge; **không** tự merge PR và **không** bắt đầu Phase 1.4.

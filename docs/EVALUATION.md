@@ -64,6 +64,7 @@ Mọi kết quả FPS và độ trễ công bố từ Phase 1.6 trở đi **bắ
 - Tham số tracking (`tracker="bytetrack.yaml"`, `persist=True`, bộ giải tracking thực tế và phiên bản `lap`/`lapx` nếu phiên bản Ultralytics sử dụng yêu cầu).
 - Thông tin nguồn video kiểm thử (độ phân giải, FPS gốc, thời lượng, headless hay có vẽ overlay/hiển thị cửa sổ).
 - **Mọi mục tiêu FPS trước khi đo chỉ là mục tiêu thử nghiệm; không công bố số liệu chưa đo thực tế.**
+- **Ghi chú tách bạch tại Phase 1.3 (Kiểm thử chức năng Video MP4):** Thời gian suy luận trung bình và tổng thời gian xử lý quan sát được khi chạy `scripts/demo_video.py` trên hai video kiểm thử (`video_test_1.mp4`, `video_test_2.mp4`) chỉ là **số liệu quan sát vận hành pipeline (smoke/functional run)** kèm mã hóa `VideoWriter`, **KHÔNG phải benchmark FPS chính thức** (sẽ chuẩn hóa và đo có kiểm soát ở Phase 1.6). Tương tự, tổng số lượt phát hiện người qua các frame ở Phase 1.3 **không đồng nghĩa** số người duy nhất (chưa có Tracking) và **không công bố Precision/Recall/mAP/F1 té ngã** vì chưa có nhãn ground truth và chưa triển khai Fall Detection.
 
 ---
 

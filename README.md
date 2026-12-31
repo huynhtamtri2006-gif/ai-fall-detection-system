@@ -1,6 +1,6 @@
 # FallGuard AI — Hệ thống phát hiện người té ngã bằng AI qua camera thời gian thực
 
-> **Trạng thái hiện tại:** `Bước 01.2B — Hoàn thành Phase 1.2 & 1.2A (20/20 Pytest PASS) và thiết lập giấy phép AGPL-3.0-only` (đã tải `yolov8n-pose.pt` cục bộ vào `models/` có xác minh SHA-256 — bị `.gitignore` loại trừ; đã xây dựng `configs/default.yaml`, `scripts/smoke_test_pose.py`, `tests/test_smoke_test_pose.py`, tệp `LICENSE` và `docs/THIRD_PARTY_NOTICES.md`; vượt qua Test A & Test B trên CPU và 20/20 bài Pytest; **kiểm tra symlink Windows thực tế chưa chạy, chưa xử lý video MP4/ByteTrack/Webcam, Phase 1.3 chưa bắt đầu**).
+> **Trạng thái hiện tại:** `Phase 1.3 — Hoàn thành pipeline xử lý video MP4 bằng YOLOv8n-Pose trên CPU (PENDING USER ACCEPTANCE)` trên nhánh `feat/phase-1.3-video-pipeline` (đã đồng bộ Checkpoint 03 `190b7fa` trên `main`, thiết lập giấy phép `AGPL-3.0-only`, hoàn thiện `backend/core/pose_utils.py`, `backend/core/video_source.py`, `backend/core/video_pipeline.py`, CLI `scripts/demo_video.py`, đạt **56/56 Pytest PASS** và vượt qua kiểm thử toàn bộ 2 video MP4 thực tế trên CPU; **chưa merge vào `main`, chưa có Tracking/ByteTrack, chưa mở webcam, chưa có phát hiện té ngã, Phase 1.4 chưa bắt đầu**).
 
 > **Tuyên bố miễn trừ trách nhiệm:** FallGuard AI là **nguyên mẫu nghiên cứu (Research Prototype)** phục vụ mục đích học tập, thực nghiệm AI Engineering và xây dựng portfolio. Hệ thống **không phải thiết bị y tế**, không phải hệ thống an toàn đã được chứng nhận và **không thể thay thế hoàn toàn việc giám sát, hỗ trợ trực tiếp của con người**.
 
@@ -32,10 +32,10 @@ Té ngã là sự cố nguy hiểm đối với người cao tuổi hoặc ngư�
 
 ## 3. Phân biệt trạng thái triển khai
 
-| Nhóm hạng mục | Trạng thái hiện tại (Phase 1.2 / 1.2A / 01.2B) |
+| Nhóm hạng mục | Trạng thái hiện tại (Phase 1.3 — PENDING USER ACCEPTANCE) |
 | :--- | :--- |
-| **Đã hoàn thành** | Kiểm tra môi trường & bộ 15 tài liệu thiết kế nền (Checkpoint `bc2d0b8`), môi trường `.venv` Python 3.12.10 CPU-first & bộ tệp tái lập (Checkpoint `2371fe1`), tải & xác minh SHA-256 `models/yolov8n-pose.pt` (cục bộ, gitignored), cấu hình `configs/default.yaml`, `scripts/smoke_test_pose.py`, `tests/test_smoke_test_pose.py` (20/20 Pytest PASS, vượt qua Test A/Test B trên CPU), thiết lập giấy phép `LICENSE` (`AGPL-3.0-only`) và `docs/THIRD_PARTY_NOTICES.md`. |
-| **Chưa triển khai (Dự kiến từ Phase 1.3 đến Phase 7)** | Video Pipeline MP4 (Phase 1.3), tích hợp single-pass `YOLOv8n-Pose + ByteTrack` (Phase 1.4), Webcam có phép (Phase 1.5), Benchmark FPS chính thức (Phase 1.6), Fall Detection Engine, Dataset & Evaluation, huấn luyện ML/DL, Backend FastAPI/SQLite/Video Stream/Telegram, Frontend React Dashboard & GitHub Actions CI. |
+| **Đã hoàn thành** | Kiểm tra môi trường & 15 tài liệu nền (Checkpoint `bc2d0b8`), `.venv` Python 3.12.10 CPU-first (Checkpoint `2371fe1`), smoke test ảnh tĩnh YOLOv8n-Pose + giấy phép `AGPL-3.0-only` & `docs/THIRD_PARTY_NOTICES.md` (Checkpoint `190b7fa`), và **Phase 1.3 trên nhánh `feat/phase-1.3-video-pipeline`**: mô-đun đọc video MP4 (`backend/core/video_source.py`), pipeline YOLOv8n-Pose video (`backend/core/video_pipeline.py`), CLI `scripts/demo_video.py`, **56/56 Pytest PASS** và kiểm thử toàn bộ 2 video MP4 thực tế (`video_test_1.mp4`: 196/196 frame; `video_test_2.mp4`: 345/345 frame) trên CPU. |
+| **Chưa triển khai (Dự kiến từ Phase 1.4 đến Phase 7)** | Tích hợp single-pass `YOLOv8n-Pose + ByteTrack` (Phase 1.4), Webcam có phép (Phase 1.5), Benchmark FPS chính thức (Phase 1.6), Fall Detection Engine (Phase 2), Dataset & Evaluation (Phase 3), huấn luyện ML/DL (Phase 4), Backend FastAPI/SQLite/Video Stream/Telegram (Phase 5), Frontend React Dashboard (Phase 6) & GitHub Actions CI (Phase 7). |
 
 ### Chức năng dự kiến — Nhóm MVP (Phase 1 đến Phase 5 cơ bản)
 - Nhận luồng video đầu vào ưu tiên từ **tệp video `.mp4`** (theo timeline video gốc) và hỗ trợ **webcam laptop** (tắt tự động mở mặc định `CAMERA_AUTOSTART=false`, chỉ mở khi người dùng cho phép).
@@ -91,8 +91,9 @@ Chi tiết kiến trúc 16 thành phần và toàn bộ 8 sơ đồ kỹ thuật
 | :--- | :--- | :--- |
 | **Phase 0 & 0.1 (+ 00.2–00.3)** | Khởi tạo, kiểm tra môi trường, nghiên cứu, review tài liệu & Checkpoint GitHub đầu tiên (`bc2d0b8`) | **Hoàn thành (VERIFIED)** |
 | **Phase 1.1 & 1.1A (+ 01.1B)** | Thiết lập `.venv` Python 3.12.10 CPU-first, review dependency & Checkpoint GitHub 02 (`2371fe1`) | **Hoàn thành (VERIFIED)** |
-| **Phase 1.2 & 1.2A (+ 01.2B)** | Tải & xác minh `yolov8n-pose.pt`, `configs/default.yaml`, `scripts/smoke_test_pose.py`, 20/20 Pytest PASS, thiết lập giấy phép `AGPL-3.0-only` & `docs/THIRD_PARTY_NOTICES.md` | **Hoàn thành — Chuẩn bị Checkpoint 03** |
-| **Phase 1.3–1.7** | Video MP4, Pose + ByteTrack, Webcam (có phép), Benchmark FPS & Review | Chưa bắt đầu |
+| **Phase 1.2 & 1.2A (+ 01.2B)** | Tải & xác minh `yolov8n-pose.pt`, `configs/default.yaml`, `scripts/smoke_test_pose.py`, 20/20 Pytest PASS, thiết lập giấy phép `AGPL-3.0-only` & Checkpoint 03 (`190b7fa`) | **Hoàn thành (VERIFIED)** |
+| **Phase 1.3** | Pipeline xử lý video MP4 cục bộ bằng OpenCV + YOLOv8n-Pose CPU (`video_source.py`, `video_pipeline.py`, `scripts/demo_video.py`, 56/56 Pytest PASS & kiểm thử 2 video thực tế) | **Hoàn thành — Chờ nghiệm thu (Draft PR)** |
+| **Phase 1.4–1.7** | Pose + ByteTrack (Phase 1.4), Webcam có phép (Phase 1.5), Benchmark FPS (Phase 1.6) & Review (Phase 1.7) | Chưa bắt đầu |
 | **Phase 2** | Xây dựng Fall Detection Engine (Feature Extraction theo `dt`, State Machine & Event Lifecycle) | Chưa bắt đầu |
 | **Phase 3** | Chuẩn bị Dataset, Group Split chống leakage & đánh giá Baseline (Train/Validation) | Chưa bắt đầu |
 | **Phase 4** | EDA, huấn luyện & so sánh ML/DL (nghiên cứu nâng cao; khóa mô hình trước khi đánh giá Test) | Chưa bắt đầu |
@@ -101,6 +102,30 @@ Chi tiết kiến trúc 16 thành phần và toàn bộ 8 sơ đồ kỹ thuật
 | **Phase 7** | Kiểm thử E2E/hồi quy, rà soát bảo mật/giấy phép, CI & hoàn thiện Portfolio | Chưa bắt đầu |
 
 Chi tiết từng giai đoạn (bao gồm 7 bước nhỏ Phase 1.1–1.7) xem tại [docs/ROADMAP.md](docs/ROADMAP.md).
+
+---
+
+## 6.1. Hướng dẫn sử dụng CLI xử lý Video MP4 (Phase 1.3)
+
+### Chuẩn bị video MP4 an toàn
+- Đặt tệp video `.mp4` cục bộ dùng để thử nghiệm vào thư mục `results/tmp/` (đã được `.gitignore` loại trừ hoàn toàn khỏi Git).
+- **Quy định bảo vệ dữ liệu:** Không chỉnh sửa hoặc ghi đè video gốc, không tải video lên dịch vụ bên ngoài và tuyệt đối không commit video gốc hay video kết quả lên GitHub.
+
+### Lệnh chạy cơ bản (PowerShell, không bật preview và không lưu video mặc định)
+```powershell
+$env:YOLO_AUTOINSTALL = "False"
+.\.venv\Scripts\python.exe scripts\demo_video.py --video results/tmp/video_test_1.mp4
+.\.venv\Scripts\python.exe scripts\demo_video.py --video results/tmp/video_test_2.mp4
+```
+
+### Tùy chọn lưu video chú thích (chỉ cho phép trong `results/tmp/`) hoặc giới hạn khung hình
+```powershell
+.\.venv\Scripts\python.exe scripts\demo_video.py --video results/tmp/video_test_1.mp4 --save-output results/tmp/video_test_1_annotated.mp4
+.\.venv\Scripts\python.exe scripts\demo_video.py --video results/tmp/video_test_2.mp4 --save-output results/tmp/video_test_2_annotated.mp4 --max-frames 100
+```
+
+- Các tham số CLI được hỗ trợ: `--video` (bắt buộc), `--config`, `--max-frames`, `--preview` (nhấn `Q` để thoát), `--save-output`, `--confidence` (ngưỡng nhận diện người, không phải xác suất té ngã), `--imgsz`.
+- **Quy trình phát triển GitHub (từ Phase 1.3):** Phát triển trên Feature Branch (`feat/phase-1.3-video-pipeline`), mở **Draft Pull Request** về `main` và chỉ merge sau khi người dùng nghiệm thu, phê duyệt.
 
 ---
 
