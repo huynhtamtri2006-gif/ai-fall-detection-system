@@ -7,12 +7,13 @@ smoke test ảnh tĩnh (Phase 1.2/1.2A) và pipeline xử lý video MP4 (Phase 1
 
 from __future__ import annotations
 
+import math
 import os
 import time
-from collections.abc import MutableMapping
+from collections.abc import MutableMapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import cv2
 import numpy as np
@@ -27,6 +28,16 @@ ALLOWED_OUTPUT_SUBDIR = Path("results") / "tmp"
 ALLOWED_IMAGE_EXTENSIONS: frozenset[str] = frozenset({".jpg", ".jpeg", ".png"})
 ALLOWED_VIDEO_EXTENSIONS: frozenset[str] = frozenset({".mp4"})
 
+# Giá trị mặc định đồng bộ với `configs/default.yaml` (Phase 1.3B.1 — 768 tạm thời cho MP4).
+DEFAULT_MODEL_IMGSZ = 768
+DEFAULT_PERSON_CONFIDENCE = 0.40
+DEFAULT_KEYPOINT_CONFIDENCE = 0.40
+COCO_EXPECTED_KEYPOINTS = 17
+
+# Các chỉ số điểm khớp cốt lõi (mũi, vai trái/phải, hông trái/phải, gối trái/phải) chuẩn COCO.
+CORE_BODY_KEYPOINT_INDICES: tuple[int, ...] = (0, 5, 6, 11, 12, 13, 14)
+
+PoseQualityStatus = Literal["sufficient", "low_quality", "invalid_geometry"]
 # Danh sách cặp chỉ số kết nối khung xương 17 điểm khớp chuẩn COCO Pose (0-indexed).
 COCO_SKELETON_EDGES: tuple[tuple[int, int], ...] = (
     (0, 1),
@@ -48,15 +59,86 @@ COCO_SKELETON_EDGES: tuple[tuple[int, int], ...] = (
 )
 
 
+def _require_strict_bool(value: Any, field_name: str) -> bool:
+    """Xác thực kiểu Boolean chuẩn (chỉ nhận True/False; từ chối chuỗi, số, None)."""
+    if not isinstance(value, bool):
+        raise ValueError(
+            f"Tham số '{field_name}' phải là kiểu boolean (true/false), nhận được: "
+            f"{value!r} ({type(value).__name__})."
+        )
+    return value
+
+
+def _require_strict_int(value: Any, field_name: str) -> int:
+    """Xác thực kiểu số nguyên chuẩn (từ chối bool, float, chuỗi sai định dạng)."""
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError(
+            f"Tham số '{field_name}' phải là số nguyên (int), nhận được: "
+            f"{value!r} ({type(value).__name__})."
+        )
+    return value
+
+
+def _require_finite_float(value: Any, field_name: str) -> float:
+    """Xác thực kiểu số thực hữu hạn (từ chối bool, NaN, Inf, chuỗi sai định dạng)."""
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        raise ValueError(
+            f"Tham số '{field_name}' phải là số thực (float/int), nhận được: "
+            f"{value!r} ({type(value).__name__})."
+        )
+    fval = float(value)
+    if not math.isfinite(fval):
+        raise ValueError(f"Tham số '{field_name}' phải hữu hạn (không nhận NaN/Inf): {value!r}.")
+    return fval
+
+
 @dataclass(frozen=True)
 class PoseModelConfig:
     """Cấu hình nạp và suy luận mô hình YOLOv8n-Pose trên CPU."""
 
     path: Path
     device: str = "cpu"
-    imgsz: int = 640
-    confidence: float = 0.25
-    expected_keypoints: int = 17
+    imgsz: int = DEFAULT_MODEL_IMGSZ
+    confidence: float = DEFAULT_PERSON_CONFIDENCE
+    expected_keypoints: int = COCO_EXPECTED_KEYPOINTS
+
+
+@dataclass(frozen=True)
+class PoseQualityConfig:
+    """Cấu hình đánh giá chất lượng dữ liệu Pose (không loại người nằm ngang hay đứng yên)."""
+
+    min_bbox_width_px: float = 12.0
+    min_bbox_height_px: float = 12.0
+    min_bbox_area_px: float = 200.0
+    min_confident_keypoints: int = 4
+    min_core_keypoints: int = 2
+
+    def __post_init__(self) -> None:
+        w = _require_finite_float(self.min_bbox_width_px, "min_bbox_width_px")
+        h = _require_finite_float(self.min_bbox_height_px, "min_bbox_height_px")
+        area = _require_finite_float(self.min_bbox_area_px, "min_bbox_area_px")
+        min_kpts = _require_strict_int(self.min_confident_keypoints, "min_confident_keypoints")
+        min_core = _require_strict_int(self.min_core_keypoints, "min_core_keypoints")
+
+        if w <= 0.0 or h <= 0.0 or area <= 0.0:
+            raise ValueError(
+                "Các ngưỡng kích thước và diện tích bounding box phải là số dương (> 0)."
+            )
+        if not (0 <= min_kpts <= COCO_EXPECTED_KEYPOINTS):
+            raise ValueError(
+                f"min_confident_keypoints phải nằm trong [0, {COCO_EXPECTED_KEYPOINTS}], "
+                f"nhận được: {min_kpts}."
+            )
+        max_core = len(CORE_BODY_KEYPOINT_INDICES)
+        if not (0 <= min_core <= max_core):
+            raise ValueError(
+                f"min_core_keypoints phải nằm trong [0, {max_core}], nhận được: {min_core}."
+            )
+        if min_core > min_kpts:
+            raise ValueError(
+                f"min_core_keypoints ({min_core}) không được lớn hơn "
+                f"min_confident_keypoints ({min_kpts})."
+            )
 
 
 @dataclass(frozen=True)
@@ -65,21 +147,22 @@ class VisualizationConfig:
 
     show_bbox: bool = True
     show_skeleton: bool = True
-    keypoint_confidence_threshold: float = 0.25
+    keypoint_confidence_threshold: float = DEFAULT_KEYPOINT_CONFIDENCE
 
 
 @dataclass(frozen=True)
 class SmokeTestConfig:
-    """Cấu hình tổng hợp đọc từ YAML/.env/CLI cho mô hình Pose và hiển thị."""
+    """Cấu hình tổng hợp đọc từ YAML/.env/CLI cho mô hình Pose, chất lượng và hiển thị."""
 
     model: PoseModelConfig
     visualization: VisualizationConfig
+    pose_quality: PoseQualityConfig = field(default_factory=PoseQualityConfig)
     save_outputs: bool = False
 
 
 @dataclass(frozen=True)
 class DetectedPose:
-    """Thông tin một đối tượng người và bộ keypoints trích xuất từ 1 lượt suy luận."""
+    """Thông tin một lượt phát hiện người thô kèm đánh giá chất lượng Pose (không phải Track ID)."""
 
     index: int
     bbox_xyxy: tuple[float, float, float, float]
@@ -89,6 +172,12 @@ class DetectedPose:
     keypoint_count: int
     valid_coordinate_keypoints_count: int
     confident_keypoints_count: int | None
+    in_bounds_keypoints_count: int = 0
+    out_of_bounds_keypoints_count: int = 0
+    core_confident_keypoints_count: int | None = None
+    bbox_geometry_valid: bool = True
+    quality_status: PoseQualityStatus = "sufficient"
+    quality_reasons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -115,15 +204,53 @@ class PoseInspectionReport:
         """Trả về True nếu không có lỗi cấu trúc, shape hoặc giá trị không hợp lệ."""
         return len(self.errors) == 0
 
+    @property
+    def qualified_person_count(self) -> int:
+        """Số lượt phát hiện đạt đầy đủ tiêu chí chất lượng Pose đã cấu hình."""
+        return sum(1 for det in self.detections if det.quality_status == "sufficient")
+
+    @property
+    def low_quality_person_count(self) -> int:
+        """Số lượt phát hiện có hình học hợp lệ nhưng thiếu khớp tin cậy (cần lưu ý sau này)."""
+        return sum(1 for det in self.detections if det.quality_status == "low_quality")
+
+    @property
+    def invalid_geometry_person_count(self) -> int:
+        """Số lượt phát hiện có hình học bounding box không hợp lệ."""
+        return sum(1 for det in self.detections if det.quality_status == "invalid_geometry")
+
+
+def _validate_safe_cache_dir(
+    raw_dir: Path,
+    project_root: Path,
+    cache_root_resolved: Path,
+    root_resolved: Path,
+) -> Path:
+    """Kiểm tra chặt chuỗi thư mục cache (không symlink/junction) trước và sau resolve."""
+    _assert_no_link_within_root(raw_dir, project_root)
+    if _is_symlink_or_junction(raw_dir):
+        raise ValueError(f"Thư mục cache không được là symlink/junction: {raw_dir}")
+    resolved = raw_dir.resolve(strict=False)
+    if not resolved.is_relative_to(cache_root_resolved) or not resolved.is_relative_to(
+        root_resolved
+    ):
+        raise ValueError(
+            f"Thư mục cache '{raw_dir}' giải quyết tới '{resolved}' nằm ngoài phạm vi "
+            f"cho phép '{cache_root_resolved}'."
+        )
+    return resolved
+
 
 def configure_process_environment(
     project_root: Path = PROJECT_ROOT,
     env: MutableMapping[str, str] | None = None,
 ) -> dict[str, str]:
-    """Bảo đảm YOLO_AUTOINSTALL=False và cache nằm trong `.cache/` cấp tiến trình.
+    """Bảo đảm YOLO_AUTOINSTALL=False và mọi thư mục cache nằm an toàn trong `.cache/`.
 
-    Nếu biến `YOLO_AUTOINSTALL` đã tồn tại với giá trị khác `False`/`0`, dừng ngay với
-    RuntimeError thay vì âm thầm giữ lại cấu hình trái quy định cách ly dự án.
+    - Dừng với RuntimeError nếu `YOLO_AUTOINSTALL` đã đặt giá trị khác `False`/`0`.
+    - Kiểm tra symlink/Windows junction cho `.cache/`, `.cache/ultralytics/`, `.cache/torch/`
+      và toàn bộ chuỗi thư mục override TRƯỚC khi gọi `.resolve()`.
+    - Không bao giờ trả về hoặc fallback sang thư mục cache không an toàn.
     """
     target_env = os.environ if env is None else env
     existing_autoinstall = target_env.get("YOLO_AUTOINSTALL")
@@ -135,19 +262,51 @@ def configure_process_environment(
             )
     target_env["YOLO_AUTOINSTALL"] = "False"
 
-    cache_root = (project_root / ".cache").resolve()
-    defaults = {
-        "YOLO_CONFIG_DIR": cache_root / "ultralytics",
-        "TORCH_HOME": cache_root / "torch",
-    }
+    root_resolved = project_root.resolve(strict=False)
+    cache_subpath = _assert_safe_subdir_chain(project_root, Path(".cache"))
+    cache_root = cache_subpath.resolve(strict=False)
+    if not cache_root.is_relative_to(root_resolved):
+        raise ValueError(
+            f"Thư mục cache '{cache_subpath}' giải quyết ra ngoài workspace '{root_resolved}'."
+        )
+
+    default_specs = (
+        ("YOLO_CONFIG_DIR", Path(".cache") / "ultralytics"),
+        ("TORCH_HOME", Path(".cache") / "torch"),
+    )
     applied: dict[str, str] = {"YOLO_AUTOINSTALL": "False"}
-    for key, default_dir in defaults.items():
+    for key, rel_subdir in default_specs:
+        # Luôn kiểm tra an toàn thư mục mặc định TRƯỚC khi dùng hoặc làm fallback.
+        raw_default_dir = _assert_safe_subdir_chain(project_root, rel_subdir)
+        safe_default_dir = _validate_safe_cache_dir(
+            raw_dir=raw_default_dir,
+            project_root=project_root,
+            cache_root_resolved=cache_root,
+            root_resolved=root_resolved,
+        )
+
+        use_dir = safe_default_dir
         current = target_env.get(key)
-        use_dir = default_dir
         if current is not None and current.strip() != "":
-            resolved_current = Path(current).resolve(strict=False)
-            if resolved_current.is_relative_to(cache_root):
+            cand = Path(current.strip())
+            if not cand.is_absolute():
+                cand = project_root / cand
+
+            # Nếu biến môi trường override chứa symlink/junction -> chặn ngay, không bỏ qua.
+            if _is_symlink_or_junction(cand):
+                raise ValueError(
+                    f"Biến môi trường {key}='{current}' trỏ tới symlink/junction không được phép."
+                )
+            _assert_no_link_within_root(cand, project_root)
+
+            resolved_current = cand.resolve(strict=False)
+            if resolved_current.is_relative_to(cache_root) and resolved_current.is_relative_to(
+                root_resolved
+            ):
                 use_dir = resolved_current
+            # Nếu là thư mục thông thường từ shell bên ngoài workspace -> ép về safe_default_dir
+            # đã xác minh an toàn.
+
         target_env[key] = str(use_dir)
         applied[key] = str(use_dir)
     return applied
@@ -159,19 +318,56 @@ def _is_symlink_or_junction(path: Path) -> bool:
     return path.is_symlink() or (callable(is_junc) and bool(is_junc(path)))
 
 
-def assert_no_symlink_escape(target_path: Path, allowed_dir: Path) -> None:
-    """Chặn symlink hoặc Windows junction dẫn đích ghi ra ngoài thư mục được phép."""
+def _assert_safe_subdir_chain(project_root: Path, relative_subdir: Path) -> Path:
+    """Kiểm tra từng thư mục con từ `project_root` xuống TRƯỚC khi gọi `.resolve()`.
+
+    Ngăn chặn lỗ hổng nếu chính `results/`, `results/tmp/`, `models/` hoặc `.cache/`
+    là symlink hoặc Windows junction trỏ ra ngoài workspace.
+    """
+    current = project_root
+    for part in relative_subdir.parts:
+        current = current / part
+        if _is_symlink_or_junction(current):
+            raise ValueError(
+                f"Phát hiện liên kết (symlink/junction) không được phép tại thư mục: {current}"
+            )
+    return current
+
+
+def _assert_no_link_within_root(target_path: Path, project_root: Path) -> None:
+    """Kiểm tra không có thành phần symlink/junction từ `target_path` đi lên tới `project_root`."""
+    root_resolved = project_root.resolve(strict=False)
+    for candidate in (target_path, *target_path.parents):
+        if candidate == project_root or candidate == root_resolved:
+            break
+        if _is_symlink_or_junction(candidate):
+            raise ValueError(
+                f"Phát hiện liên kết (symlink/junction) không được phép trong đường dẫn: "
+                f"{candidate}"
+            )
+
+
+def assert_no_symlink_escape(
+    target_path: Path,
+    allowed_dir: Path,
+    project_root: Path | None = None,
+) -> None:
+    """Chặn symlink hoặc Windows junction trên thư mục cha, đích và đường dẫn mục tiêu."""
+    if project_root is not None:
+        _assert_no_link_within_root(allowed_dir, project_root)
+        _assert_no_link_within_root(target_path, project_root)
     if _is_symlink_or_junction(allowed_dir):
         raise ValueError(f"Thư mục đích được phép không được là symlink/junction: {allowed_dir}")
+    resolved_allowed = allowed_dir.resolve(strict=False)
     for candidate in (target_path, *target_path.parents):
         if _is_symlink_or_junction(candidate):
             resolved_link = candidate.resolve(strict=False)
-            if not resolved_link.is_relative_to(allowed_dir):
+            if not resolved_link.is_relative_to(resolved_allowed):
                 raise ValueError(
                     f"Phát hiện liên kết (symlink/junction) vượt khỏi thư mục được phép "
                     f"'{allowed_dir}': {candidate}"
                 )
-        if candidate == allowed_dir:
+        if candidate == allowed_dir or candidate == resolved_allowed:
             break
 
 
@@ -180,20 +376,65 @@ def validate_approved_model_path(
     project_root: Path = PROJECT_ROOT,
     approved_filenames: tuple[str, ...] = APPROVED_MODEL_FILENAMES,
 ) -> Path:
-    """Xác minh trọng số nằm trong `<PROJECT_ROOT>/models/` và thuộc danh sách được phê duyệt."""
-    models_dir = (project_root / "models").resolve()
-    resolved_model = model_path.resolve(strict=False)
-    assert_no_symlink_escape(model_path, models_dir)
-    if not resolved_model.is_relative_to(models_dir):
+    """Xác minh đường dẫn gốc và đường dẫn sau resolve của trọng số trong `<PROJECT_ROOT>/models/`.
+
+    Kiểm tra symlink/junction và tên tệp gốc TRƯỚC khi resolve để chặn alias bên trong `models/`
+    hoặc liên kết trỏ tới tệp trọng số ngoài phạm vi phê duyệt.
+    """
+    root_resolved = project_root.resolve(strict=False)
+    raw_models_dir = _assert_safe_subdir_chain(project_root, Path("models"))
+    models_dir = raw_models_dir.resolve(strict=False)
+    if not models_dir.is_relative_to(root_resolved):
+        raise ValueError(f"Thư mục models '{raw_models_dir}' vượt khỏi workspace.")
+
+    candidate = model_path if model_path.is_absolute() else (project_root / model_path)
+
+    # Kiểm tra symlink/junction trên chính đường dẫn gốc trước khi resolve (chặn cả alias nội bộ).
+    if _is_symlink_or_junction(candidate):
         raise ValueError(
-            f"Đường dẫn trọng số '{model_path}' nằm ngoài thư mục được phép '{models_dir}'."
+            f"Đường dẫn trọng số '{candidate}' là symlink/junction không được phép "
+            "(chặn alias hoặc chuyển hướng trọng số)."
         )
-    if resolved_model.name not in approved_filenames:
+    assert_no_symlink_escape(candidate, raw_models_dir, project_root=project_root)
+
+    # Kiểm tra tên tệp và thư mục cha của đường dẫn gốc chưa resolve:
+    # Chỉ cho phép tệp nằm trực tiếp trong `<PROJECT_ROOT>/models/` (chặn thư mục con như
+    # `models/other/yolov8n-pose.pt`, chặn traversal `..` và chặn alias tên lạ).
+    if candidate.name not in approved_filenames:
         raise ValueError(
-            f"Trọng số '{resolved_model.name}' chưa được phê duyệt "
+            f"Trọng số '{candidate.name}' chưa được phê duyệt "
             f"(chỉ cho phép: {', '.join(approved_filenames)})."
         )
+    if candidate.parent not in {raw_models_dir, models_dir}:
+        raise ValueError(
+            f"Đường dẫn trọng số '{model_path}' nằm ngoài thư mục được phép '{models_dir}' "
+            "(chỉ cho phép tệp trực tiếp trong thư mục models/)."
+        )
+
+    resolved_model = candidate.resolve(strict=False)
+    approved_targets = {models_dir / name for name in approved_filenames}
+    if (
+        not resolved_model.is_relative_to(root_resolved)
+        or resolved_model.parent != models_dir
+        or resolved_model not in approved_targets
+    ):
+        raise ValueError(
+            f"Đường dẫn trọng số '{model_path}' sau chuẩn hóa ('{resolved_model}') nằm ngoài "
+            f"phạm vi được phê duyệt trực tiếp trong '{models_dir}'."
+        )
     return resolved_model
+
+
+def _paths_point_to_same_file(path_a: Path, path_b: Path) -> bool:
+    """Kiểm tra hai đường dẫn có trỏ cùng một tệp (kể cả hardlink/alias nếu HĐH hỗ trợ)."""
+    if path_a == path_b:
+        return True
+    try:
+        if path_a.exists() and path_b.exists():
+            return os.path.samefile(path_a, path_b)
+    except OSError:
+        return False
+    return False
 
 
 def _validate_output_in_allowed_tmp(
@@ -201,29 +442,67 @@ def _validate_output_in_allowed_tmp(
     allowed_extensions: frozenset[str],
     project_root: Path = PROJECT_ROOT,
     input_path: Path | None = None,
+    protected_paths: Sequence[Path] | None = None,
+    allow_overwrite: bool = False,
     media_label: str = "tệp",
 ) -> Path:
-    """Kiểm tra đích lưu an toàn bên trong `<PROJECT_ROOT>/results/tmp/`."""
-    allowed_dir = (project_root / ALLOWED_OUTPUT_SUBDIR).resolve()
+    """Kiểm tra đích lưu an toàn trong `<PROJECT_ROOT>/results/tmp/` và chống ghi đè."""
+    root_resolved = project_root.resolve(strict=False)
+
+    # 1. Kiểm tra symlink/junction trên `results` và `results/tmp` TRƯỚC khi resolve.
+    raw_allowed_dir = _assert_safe_subdir_chain(project_root, ALLOWED_OUTPUT_SUBDIR)
+    allowed_dir = raw_allowed_dir.resolve(strict=False)
+    if not allowed_dir.is_relative_to(root_resolved):
+        raise ValueError(
+            f"Thư mục đầu ra được phép '{raw_allowed_dir}' giải quyết ra ngoài workspace."
+        )
+
+    # 2. Xây dựng đường dẫn chưa resolve và kiểm tra mọi thành phần symlink/junction.
     candidate = Path(raw_output_path)
     if not candidate.is_absolute():
         candidate = project_root / candidate
 
-    assert_no_symlink_escape(candidate, allowed_dir)
-    resolved_target = candidate.resolve(strict=False)
+    assert_no_symlink_escape(candidate, raw_allowed_dir, project_root=project_root)
 
-    if not resolved_target.is_relative_to(allowed_dir) or resolved_target == allowed_dir:
+    # 3. Resolve đích cuối cùng và xác minh nằm chặt trong cả workspace lẫn `results/tmp/`.
+    resolved_target = candidate.resolve(strict=False)
+    if (
+        not resolved_target.is_relative_to(root_resolved)
+        or not resolved_target.is_relative_to(allowed_dir)
+        or resolved_target == allowed_dir
+    ):
         raise ValueError(
             f"Đường dẫn lưu {media_label} '{raw_output_path}' không hợp lệ: chỉ cho phép ghi tệp "
             f"bên trong '{allowed_dir}'."
         )
+
     if resolved_target.suffix.lower() not in allowed_extensions:
         raise ValueError(
             f"Định dạng tệp lưu {media_label} '{resolved_target.suffix}' không được hỗ trợ "
             f"(chỉ cho phép: {', '.join(sorted(allowed_extensions))})."
         )
-    if input_path is not None and resolved_target == input_path.resolve(strict=False):
-        raise ValueError(f"Không được phép ghi đè trực tiếp lên tệp {media_label} đầu vào.")
+
+    # 4. Chống ghi đè tệp đầu vào hiện tại (kể cả qua alias/hardlink).
+    if input_path is not None:
+        resolved_input = input_path.resolve(strict=False)
+        if _paths_point_to_same_file(resolved_target, resolved_input):
+            raise ValueError(f"Không được phép ghi đè trực tiếp lên tệp {media_label} đầu vào.")
+
+    # 5. Chống ghi đè các tệp nguồn được bảo vệ khác (nếu chỉ định).
+    if protected_paths:
+        for p in protected_paths:
+            if _paths_point_to_same_file(resolved_target, p.resolve(strict=False)):
+                raise ValueError(f"Không được phép ghi đè lên tệp nguồn được bảo vệ: '{p.name}'.")
+
+    # 6. Mặc định KHÔNG cho phép ghi đè tệp đã tồn tại (bảo vệ mọi video nguồn khác & output cũ).
+    if not allow_overwrite and (
+        resolved_target.exists() or _is_symlink_or_junction(resolved_target)
+    ):
+        raise FileExistsError(
+            f"Tệp đầu ra đã tồn tại và mặc định không được ghi đè để bảo vệ video nguồn/kết quả "
+            f"cũ: '{resolved_target}'. Vui lòng chọn tên tệp đầu ra mới."
+        )
+
     return resolved_target
 
 
@@ -231,6 +510,7 @@ def validate_save_output_path(
     raw_output_path: str | Path,
     project_root: Path = PROJECT_ROOT,
     input_image_path: Path | None = None,
+    allow_overwrite: bool = False,
 ) -> Path:
     """Chỉ cho phép lưu ảnh minh họa bên trong `<PROJECT_ROOT>/results/tmp/`."""
     return _validate_output_in_allowed_tmp(
@@ -238,6 +518,7 @@ def validate_save_output_path(
         allowed_extensions=ALLOWED_IMAGE_EXTENSIONS,
         project_root=project_root,
         input_path=input_image_path,
+        allow_overwrite=allow_overwrite,
         media_label="ảnh",
     )
 
@@ -246,15 +527,30 @@ def validate_video_output_path(
     raw_output_path: str | Path,
     project_root: Path = PROJECT_ROOT,
     input_video_path: Path | None = None,
+    protected_paths: Sequence[Path] | None = None,
+    allow_overwrite: bool = False,
 ) -> Path:
-    """Chỉ cho phép lưu video MP4 chú thích bên trong `<PROJECT_ROOT>/results/tmp/`."""
+    """Chỉ cho phép lưu video MP4 chú thích trong `results/tmp/` và chống ghi đè tệp có sẵn."""
     return _validate_output_in_allowed_tmp(
         raw_output_path=raw_output_path,
         allowed_extensions=ALLOWED_VIDEO_EXTENSIONS,
         project_root=project_root,
         input_path=input_video_path,
+        protected_paths=protected_paths,
+        allow_overwrite=allow_overwrite,
         media_label="video",
     )
+
+
+def join_project_path(raw_path: str | Path, project_root: Path = PROJECT_ROOT) -> Path:
+    """Ghép đường dẫn tương đối vào `project_root` MÀ KHÔNG gọi `.resolve()` trên đường dẫn con.
+
+    Giữ nguyên thông tin symlink/junction/alias để các hàm bảo mật kiểm tra trước khi resolve.
+    """
+    candidate = Path(raw_path)
+    if candidate.is_absolute():
+        return candidate
+    return project_root.resolve(strict=False) / candidate
 
 
 def resolve_project_path(raw_path: str | Path, project_root: Path = PROJECT_ROOT) -> Path:
@@ -316,20 +612,21 @@ def load_config(
         )
 
     model_cfg = raw_data.get("model", {}) or {}
+    quality_cfg = raw_data.get("pose_quality", {}) or {}
     vis_cfg = raw_data.get("visualization", {}) or {}
     runtime_cfg = raw_data.get("runtime", {}) or {}
 
     dotenv_values = parse_dotenv_file(project_root / ".env")
     overrides = cli_overrides or {}
 
-    # 1. Đường dẫn model
+    # 1. Đường dẫn model (GIỮ nguyên đường dẫn chưa resolve để bảo toàn kiểm tra symlink/alias)
     raw_model_path = (
         overrides.get("model_path")
         or _get_override("YOLO_POSE_MODEL_PATH", dotenv_values, process_env)
         or model_cfg.get("path")
         or "models/yolov8n-pose.pt"
     )
-    resolved_model_path = resolve_project_path(raw_model_path, project_root)
+    model_path_candidate = join_project_path(raw_model_path, project_root)
 
     # 2. Thiết bị suy luận (chỉ cho phép chạy CPU-first)
     device = str(
@@ -345,40 +642,108 @@ def load_config(
         )
 
     # 3. Kích thước ảnh và ngưỡng confidence nhận diện đối tượng (không phải xác suất té ngã)
-    imgsz = int(
+    raw_imgsz = (
         overrides.get("imgsz")
         if overrides.get("imgsz") is not None
-        else model_cfg.get("imgsz", 640)
+        else model_cfg.get("imgsz", DEFAULT_MODEL_IMGSZ)
     )
-    env_conf = _get_override("POSE_CONFIDENCE_THRESHOLD", dotenv_values, process_env)
-    confidence = float(
-        overrides.get("confidence")
-        if overrides.get("confidence") is not None
-        else (env_conf if env_conf is not None else model_cfg.get("confidence", 0.25))
-    )
-    expected_keypoints = int(model_cfg.get("expected_keypoints", 17))
+    imgsz = _require_strict_int(raw_imgsz, "model.imgsz")
 
-    # 4. Cấu hình hiển thị khung bao & khung xương
+    env_conf = _get_override("POSE_CONFIDENCE_THRESHOLD", dotenv_values, process_env)
+    if overrides.get("confidence") is not None:
+        confidence = _require_finite_float(overrides["confidence"], "model.confidence")
+    elif env_conf is not None:
+        try:
+            confidence = _require_finite_float(float(env_conf), "POSE_CONFIDENCE_THRESHOLD")
+        except ValueError as exc:
+            raise ValueError(
+                f"Giá trị POSE_CONFIDENCE_THRESHOLD='{env_conf}' không hợp lệ."
+            ) from exc
+    else:
+        confidence = _require_finite_float(
+            model_cfg.get("confidence", DEFAULT_PERSON_CONFIDENCE),
+            "model.confidence",
+        )
+
+    raw_expected_kpts = model_cfg.get("expected_keypoints", COCO_EXPECTED_KEYPOINTS)
+    expected_keypoints = _require_strict_int(raw_expected_kpts, "model.expected_keypoints")
+
+    # 4. Cấu hình hiển thị khung bao & khung xương và đánh giá chất lượng Pose
     env_kpt_conf = _get_override("KEYPOINT_CONFIDENCE_THRESHOLD", dotenv_values, process_env)
-    kpt_conf_threshold = float(
-        env_kpt_conf
-        if env_kpt_conf is not None
-        else vis_cfg.get("keypoint_confidence_threshold", 0.25)
+    if overrides.get("keypoint_confidence_threshold") is not None:
+        kpt_conf_threshold = _require_finite_float(
+            overrides["keypoint_confidence_threshold"],
+            "visualization.keypoint_confidence_threshold",
+        )
+    elif env_kpt_conf is not None:
+        try:
+            kpt_conf_threshold = _require_finite_float(
+                float(env_kpt_conf), "KEYPOINT_CONFIDENCE_THRESHOLD"
+            )
+        except ValueError as exc:
+            raise ValueError(
+                f"Giá trị KEYPOINT_CONFIDENCE_THRESHOLD='{env_kpt_conf}' không hợp lệ."
+            ) from exc
+    else:
+        kpt_conf_threshold = _require_finite_float(
+            vis_cfg.get("keypoint_confidence_threshold", DEFAULT_KEYPOINT_CONFIDENCE),
+            "visualization.keypoint_confidence_threshold",
+        )
+
+    show_bbox = (
+        _require_strict_bool(vis_cfg["show_bbox"], "visualization.show_bbox")
+        if "show_bbox" in vis_cfg
+        else True
     )
-    show_bbox = bool(vis_cfg.get("show_bbox", True))
-    show_skeleton = bool(vis_cfg.get("show_skeleton", True))
-    save_outputs = bool(runtime_cfg.get("save_outputs", False))
+    show_skeleton = (
+        _require_strict_bool(vis_cfg["show_skeleton"], "visualization.show_skeleton")
+        if "show_skeleton" in vis_cfg
+        else True
+    )
+    save_outputs = (
+        _require_strict_bool(runtime_cfg["save_outputs"], "runtime.save_outputs")
+        if "save_outputs" in runtime_cfg
+        else False
+    )
 
     if imgsz <= 0:
         raise ValueError(f"Kích thước ảnh imgsz phải > 0, nhận được: {imgsz}")
     if not (0.0 <= confidence <= 1.0):
         raise ValueError(f"Ngưỡng confidence phải nằm trong [0.0, 1.0], nhận được: {confidence}")
-    if expected_keypoints <= 0:
-        raise ValueError(f"expected_keypoints phải > 0, nhận được: {expected_keypoints}")
+    if not (0.0 <= kpt_conf_threshold <= 1.0):
+        raise ValueError(
+            f"Ngưỡng keypoint_confidence_threshold phải nằm trong [0.0, 1.0], "
+            f"nhận được: {kpt_conf_threshold}"
+        )
+    if expected_keypoints != COCO_EXPECTED_KEYPOINTS:
+        raise ValueError(
+            f"expected_keypoints={expected_keypoints} không tương thích với mô hình COCO Pose "
+            f"{COCO_EXPECTED_KEYPOINTS} điểm khớp."
+        )
+
+    pose_quality_cfg = PoseQualityConfig(
+        min_bbox_width_px=_require_finite_float(
+            quality_cfg.get("min_bbox_width_px", 12.0), "pose_quality.min_bbox_width_px"
+        ),
+        min_bbox_height_px=_require_finite_float(
+            quality_cfg.get("min_bbox_height_px", 12.0), "pose_quality.min_bbox_height_px"
+        ),
+        min_bbox_area_px=_require_finite_float(
+            quality_cfg.get("min_bbox_area_px", 200.0), "pose_quality.min_bbox_area_px"
+        ),
+        min_confident_keypoints=_require_strict_int(
+            quality_cfg.get("min_confident_keypoints", 4),
+            "pose_quality.min_confident_keypoints",
+        ),
+        min_core_keypoints=_require_strict_int(
+            quality_cfg.get("min_core_keypoints", 2),
+            "pose_quality.min_core_keypoints",
+        ),
+    )
 
     return SmokeTestConfig(
         model=PoseModelConfig(
-            path=resolved_model_path,
+            path=model_path_candidate,
             device=device,
             imgsz=imgsz,
             confidence=confidence,
@@ -389,6 +754,7 @@ def load_config(
             show_skeleton=show_skeleton,
             keypoint_confidence_threshold=kpt_conf_threshold,
         ),
+        pose_quality=pose_quality_cfg,
         save_outputs=save_outputs,
     )
 
@@ -454,13 +820,154 @@ def _to_numpy(value: Any) -> np.ndarray | None:
     return np.asarray(value)
 
 
+def _is_keypoint_coord_valid_and_in_bounds(
+    px: float,
+    py: float,
+    img_w: int,
+    img_h: int,
+) -> bool:
+    """Quy tắc biên thống nhất giữa đếm keypoints và hiển thị: `0 <= x < W` và `0 <= y < H`.
+
+    Quy ước `(0.0, 0.0)` là điểm khớp khuyết theo chuẩn COCO/Ultralytics.
+    """
+    if not (math.isfinite(px) and math.isfinite(py)):
+        return False
+    if px == 0.0 and py == 0.0:
+        return False
+    return 0.0 <= px < float(img_w) and 0.0 <= py < float(img_h)
+
+
+def _evaluate_detection_quality(
+    bbox: tuple[float, float, float, float],
+    person_kpts: np.ndarray,
+    person_kpts_conf: np.ndarray | None,
+    image_shape: tuple[int, int, int],
+    keypoint_conf_threshold: float,
+    quality_config: PoseQualityConfig,
+) -> tuple[int, int, int | None, int | None, bool, PoseQualityStatus, tuple[str, ...]]:
+    """Đánh giá chất lượng kỹ thuật của 1 detection (KHÔNG phải xác nhận đối tượng là người).
+
+    - Không loại bỏ người nằm ngang, đang ngồi, cúi thấp, bất động hoặc che khuất một phần.
+    - Không đánh dấu `sufficient` nếu thiếu `keypoints.conf` (không tạo confidence giả).
+    - Sử dụng thống nhất quy tắc biên `0 <= x < image_width` và `0 <= y < image_height`.
+    """
+    img_h, img_w = int(image_shape[0]), int(image_shape[1])
+    x1, y1, x2, y2 = bbox
+    reasons: list[str] = []
+
+    finite_bbox = all(np.isfinite(v) for v in bbox)
+    bbox_w = x2 - x1
+    bbox_h = y2 - y1
+    bbox_area = bbox_w * bbox_h
+
+    clipped_x1 = max(0.0, min(x1, float(img_w)))
+    clipped_y1 = max(0.0, min(y1, float(img_h)))
+    clipped_x2 = max(0.0, min(x2, float(img_w)))
+    clipped_y2 = max(0.0, min(y2, float(img_h)))
+    visible_w = clipped_x2 - clipped_x1
+    visible_h = clipped_y2 - clipped_y1
+
+    bbox_geometry_valid = True
+    if not finite_bbox or bbox_w <= 0.0 or bbox_h <= 0.0:
+        bbox_geometry_valid = False
+        reasons.append("Hộp bao có tọa độ hoặc chiều rộng/cao <= 0 không hợp lệ.")
+    elif visible_w <= 0.0 or visible_h <= 0.0:
+        bbox_geometry_valid = False
+        reasons.append("Hộp bao nằm hoàn toàn ngoài phạm vi khung hình.")
+    elif (
+        bbox_w < quality_config.min_bbox_width_px
+        or bbox_h < quality_config.min_bbox_height_px
+        or bbox_area < quality_config.min_bbox_area_px
+    ):
+        bbox_geometry_valid = False
+        reasons.append("Hộp bao nhỏ hơn ngưỡng kích thước/diện tích tối thiểu hợp lệ.")
+
+    # Đếm tọa độ hữu hạn trong phạm vi [0, W) x [0, H) và ngoài phạm vi (thống nhất với hàm vẽ).
+    xs = person_kpts[:, 0]
+    ys = person_kpts[:, 1]
+    finite_mask = np.isfinite(xs) & np.isfinite(ys)
+    nonzero_mask = finite_mask & ~((xs == 0.0) & (ys == 0.0))
+    in_bounds_mask = (
+        nonzero_mask & (xs >= 0.0) & (xs < float(img_w)) & (ys >= 0.0) & (ys < float(img_h))
+    )
+    oob_mask = nonzero_mask & ~in_bounds_mask
+
+    in_bounds_count = int(np.sum(in_bounds_mask))
+    oob_count = int(np.sum(oob_mask))
+    if oob_count > 0:
+        reasons.append(f"Có {oob_count} điểm khớp nằm ngoài phạm vi khung hình ({img_w}x{img_h}).")
+
+    confident_count: int | None = None
+    core_confident_count: int | None = None
+    if person_kpts_conf is not None:
+        conf_in_bounds_mask = (
+            in_bounds_mask
+            & np.isfinite(person_kpts_conf)
+            & (person_kpts_conf >= keypoint_conf_threshold)
+        )
+        confident_count = int(np.sum(conf_in_bounds_mask))
+        valid_core_indices = [i for i in CORE_BODY_KEYPOINT_INDICES if i < person_kpts.shape[0]]
+        core_confident_count = int(
+            sum(1 for i in valid_core_indices if bool(conf_in_bounds_mask[i]))
+        )
+
+    if not bbox_geometry_valid:
+        return (
+            in_bounds_count,
+            oob_count,
+            confident_count,
+            core_confident_count,
+            False,
+            "invalid_geometry",
+            tuple(reasons),
+        )
+
+    # Phân loại chất lượng kỹ thuật (chỉ đánh dấu, luôn bảo toàn dữ liệu phát hiện thô).
+    low_quality = False
+    if person_kpts_conf is None:
+        low_quality = True
+        reasons.append(
+            "Thiếu dữ liệu độ tin cậy keypoints (keypoints.conf=None); không đánh giá "
+            "đủ tin cậy khi chỉ có tọa độ."
+        )
+    else:
+        assert confident_count is not None
+        if confident_count < quality_config.min_confident_keypoints:
+            low_quality = True
+            reasons.append(
+                f"Số điểm khớp đạt ngưỡng ({confident_count}) < tối thiểu "
+                f"({quality_config.min_confident_keypoints})."
+            )
+        if (
+            core_confident_count is not None
+            and core_confident_count < quality_config.min_core_keypoints
+        ):
+            low_quality = True
+            reasons.append(
+                f"Số điểm khớp cốt lõi đạt ngưỡng ({core_confident_count}) < tối thiểu "
+                f"({quality_config.min_core_keypoints})."
+            )
+
+    status: PoseQualityStatus = "low_quality" if low_quality else "sufficient"
+    return (
+        in_bounds_count,
+        oob_count,
+        confident_count,
+        core_confident_count,
+        True,
+        status,
+        tuple(reasons),
+    )
+
+
 def inspect_pose_result(
     result: Any,
     image_shape: tuple[int, int, int],
     inference_time_ms: float,
     test_name: str,
-    expected_keypoints: int = 17,
-    keypoint_conf_threshold: float = 0.25,
+    expected_keypoints: int = COCO_EXPECTED_KEYPOINTS,
+    keypoint_conf_threshold: float = DEFAULT_KEYPOINT_CONFIDENCE,
+    quality_config: PoseQualityConfig | None = None,
 ) -> PoseInspectionReport:
     """Kiểm tra chặt shape, tính hữu hạn và khoảng [0, 1] trước khi truy cập dữ liệu Pose."""
     errors: list[str] = []
@@ -627,6 +1134,7 @@ def inspect_pose_result(
         )
 
     # 6. Chỉ trích xuất chi tiết khi toàn bộ shape đã được xác minh an toàn.
+    active_quality_cfg = quality_config or PoseQualityConfig()
     detections: list[DetectedPose] = []
     for idx in range(person_count):
         bbox = tuple(float(v) for v in boxes_xyxy[idx])
@@ -638,17 +1146,24 @@ def inspect_pose_result(
             np.sum(
                 np.isfinite(person_kpts[:, 0])
                 & np.isfinite(person_kpts[:, 1])
-                & ((person_kpts[:, 0] > 0) | (person_kpts[:, 1] > 0))
+                & ~((person_kpts[:, 0] == 0.0) & (person_kpts[:, 1] == 0.0))
             )
         )
-        confident_count = (
-            int(
-                np.sum(
-                    np.isfinite(person_kpts_conf) & (person_kpts_conf >= keypoint_conf_threshold)
-                )
-            )
-            if person_kpts_conf is not None
-            else None
+        (
+            in_bounds_count,
+            oob_count,
+            confident_count,
+            core_confident_count,
+            bbox_geom_valid,
+            quality_status,
+            quality_reasons,
+        ) = _evaluate_detection_quality(
+            bbox=bbox,
+            person_kpts=person_kpts,
+            person_kpts_conf=person_kpts_conf,
+            image_shape=image_shape,
+            keypoint_conf_threshold=keypoint_conf_threshold,
+            quality_config=active_quality_cfg,
         )
 
         detections.append(
@@ -661,6 +1176,12 @@ def inspect_pose_result(
                 keypoint_count=int(person_kpts.shape[0]),
                 valid_coordinate_keypoints_count=valid_coord_count,
                 confident_keypoints_count=confident_count,
+                in_bounds_keypoints_count=in_bounds_count,
+                out_of_bounds_keypoints_count=oob_count,
+                core_confident_keypoints_count=core_confident_count,
+                bbox_geometry_valid=bbox_geom_valid,
+                quality_status=quality_status,
+                quality_reasons=quality_reasons,
             )
         )
 
@@ -687,42 +1208,191 @@ def _is_keypoint_drawable(
     confs: np.ndarray | None,
     point_idx: int,
     kpt_thresh: float,
+    image_shape: tuple[int, int, int] | None = None,
 ) -> bool:
-    """Kiểm tra điểm khớp tại chỉ số `point_idx` có hợp lệ và đạt ngưỡng hiển thị hay không."""
+    """Kiểm tra điểm khớp hữu hạn, nằm trong `[0, W) x [0, H)` và đạt ngưỡng hiển thị."""
     if point_idx >= pts.shape[0]:
         return False
     px, py = float(pts[point_idx, 0]), float(pts[point_idx, 1])
-    if not (np.isfinite(px) and np.isfinite(py)) or (px <= 0 and py <= 0):
-        return False
+    if image_shape is not None:
+        img_h, img_w = int(image_shape[0]), int(image_shape[1])
+        if not _is_keypoint_coord_valid_and_in_bounds(px, py, img_w, img_h):
+            return False
+    else:
+        if not (math.isfinite(px) and math.isfinite(py)) or (px == 0.0 and py == 0.0):
+            return False
     if confs is not None:
-        return float(confs[point_idx]) >= kpt_thresh
+        cval = float(confs[point_idx])
+        return math.isfinite(cval) and cval >= kpt_thresh
     return True
+
+
+def _round_point_clamped(px: float, py: float, img_w: int, img_h: int) -> tuple[int, int]:
+    """Làm tròn tọa độ điểm khớp để vẽ và giữ chặt trong `[0, W-1] x [0, H-1]`."""
+    cx = max(0, min(int(round(px)), img_w - 1))
+    cy = max(0, min(int(round(py)), img_h - 1))
+    return cx, cy
+
+
+def _rects_overlap(rect_a: tuple[int, int, int, int], rect_b: tuple[int, int, int, int]) -> bool:
+    """Kiểm tra hai hình chữ nhật nhãn (x1, y1, x2, y2) có chồng chéo nhau không."""
+    ax1, ay1, ax2, ay2 = rect_a
+    bx1, by1, bx2, by2 = rect_b
+    return not (ax2 <= bx1 or ax1 >= bx2 or ay2 <= by1 or ay1 >= by2)
+
+
+def _compute_safe_label_rect(
+    anchor_x: int,
+    anchor_y: int,
+    pill_w: int,
+    pill_h: int,
+    img_w: int,
+    img_h: int,
+    placed_rects: list[tuple[int, int, int, int]],
+    reserved_top_rects: Sequence[tuple[int, int, int, int]] = (),
+) -> tuple[int, int, int, int]:
+    """Đặt nhãn nằm gọn trong khung ảnh và dịch vị trí để giảm chồng chéo ở vùng đông người."""
+    margin = 2
+    max_x = max(margin, img_w - pill_w - margin)
+    x1 = max(margin, min(anchor_x, max_x))
+
+    preferred_y = anchor_y - pill_h - 3
+    if preferred_y < margin:
+        preferred_y = anchor_y + 3
+    max_y = max(margin, img_h - pill_h - margin)
+    base_y = max(margin, min(preferred_y, max_y))
+
+    all_occupied = list(reserved_top_rects) + placed_rects
+    step = pill_h + 3
+    candidate_ys = [base_y]
+    for k in range(1, 7):
+        candidate_ys.append(max(margin, min(base_y + k * step, max_y)))
+        candidate_ys.append(max(margin, min(base_y - k * step, max_y)))
+
+    for cy in candidate_ys:
+        rect = (x1, cy, min(img_w - 1, x1 + pill_w), min(img_h - 1, cy + pill_h))
+        if not any(_rects_overlap(rect, occ) for occ in all_occupied):
+            return rect
+
+    return (x1, base_y, min(img_w - 1, x1 + pill_w), min(img_h - 1, base_y + pill_h))
+
+
+def _style_for_bbox(bbox_w: float, bbox_h: float) -> tuple[int, int, int, float]:
+    """Chọn độ dày khung bao, độ dày xương, bán kính điểm khớp và cỡ chữ theo kích thước người."""
+    min_dim = min(bbox_w, bbox_h)
+    if min_dim < 70.0:
+        return 1, 1, 2, 0.42
+    if min_dim < 130.0:
+        return 2, 2, 3, 0.48
+    return 2, 2, 4, 0.54
 
 
 def render_annotated_image(
     image_bgr: np.ndarray,
     report: PoseInspectionReport,
     vis_config: VisualizationConfig,
+    reserved_rects: Sequence[tuple[int, int, int, int]] = (),
+    diagnostic_raw: bool = False,
 ) -> np.ndarray:
-    """Vẽ bounding box và skeleton 17 điểm khớp COCO lên bản sao khung hình."""
+    """Vẽ bounding box, skeleton và nhãn `Phat hien #N` trên bản sao khung hình.
+
+    - Giữ nguyên ảnh đầu vào (chỉ thao tác trên `image_bgr.copy()`).
+    - Không vẽ dữ liệu có cấu trúc không hợp lệ; mặc định bỏ qua `invalid_geometry` trừ khi
+      bật chế độ chẩn đoán `diagnostic_raw=True`.
+    - Nhãn sử dụng `Phat hien #N` để làm rõ đây là thứ tự phát hiện trong từng frame,
+      KHÔNG phải Track ID xuyên suốt video (Tracking thuộc Phase 1.4).
+    """
     canvas = image_bgr.copy()
+    if not report.is_valid:
+        return canvas
+
+    img_h, img_w = canvas.shape[:2]
     kpt_thresh = vis_config.keypoint_confidence_threshold
+    placed_label_rects: list[tuple[int, int, int, int]] = []
 
     for det in report.detections:
+        is_invalid_geom = (not det.bbox_geometry_valid) or (
+            det.quality_status == "invalid_geometry"
+        )
+        if is_invalid_geom and not diagnostic_raw:
+            continue
+
+        raw_x1, raw_y1, raw_x2, raw_y2 = det.bbox_xyxy
+        x1 = max(0, min(int(round(raw_x1)), img_w - 1))
+        y1 = max(0, min(int(round(raw_y1)), img_h - 1))
+        x2 = max(0, min(int(round(raw_x2)), img_w - 1))
+        y2 = max(0, min(int(round(raw_y2)), img_h - 1))
+        if x2 <= x1 or y2 <= y1:
+            continue
+
+        box_thick, line_thick, kpt_radius, font_scale = _style_for_bbox(
+            raw_x2 - raw_x1, raw_y2 - raw_y1
+        )
+        is_low_q = det.quality_status == "low_quality"
+        if is_invalid_geom:
+            box_color = (0, 60, 230)
+            bone_color = (0, 80, 210)
+            joint_color = (0, 50, 240)
+        elif is_low_q:
+            box_color = (0, 180, 255)
+            bone_color = (0, 165, 230)
+            joint_color = (0, 120, 255)
+        else:
+            box_color = (0, 210, 90)
+            bone_color = (255, 190, 40)
+            joint_color = (0, 80, 255)
+
         if vis_config.show_bbox:
-            x1, y1, x2, y2 = (int(round(v)) for v in det.bbox_xyxy)
-            cv2.rectangle(canvas, (x1, y1), (x2, y2), (0, 220, 0), 2)
-            label = f"Person #{det.index + 1}"
+            cv2.rectangle(canvas, (x1, y1), (x2, y2), box_color, box_thick)
+
+            label = f"Phat hien #{det.index + 1}"
             if det.object_confidence is not None:
                 label += f" ({det.object_confidence:.2f})"
+            if is_invalid_geom:
+                label += " [Hinh hoc loi]"
+            elif det.keypoints_conf is None:
+                label += " [Chua co conf khop | Can xac minh]"
+            elif is_low_q:
+                label += " [Can xac minh]"
+            if diagnostic_raw:
+                kpt_info = (
+                    f"{det.confident_keypoints_count}/17"
+                    if det.confident_keypoints_count is not None
+                    else f"xy:{det.in_bounds_keypoints_count}/17"
+                )
+                label += f" [{kpt_info}]"
+
+            text_thick = 1
+            (tw, th), baseline = cv2.getTextSize(
+                label, cv2.FONT_HERSHEY_SIMPLEX, font_scale, text_thick
+            )
+            pad_x, pad_y = 5, 4
+            pill_w = tw + 2 * pad_x
+            pill_h = th + baseline + 2 * pad_y
+
+            lx1, ly1, lx2, ly2 = _compute_safe_label_rect(
+                anchor_x=x1,
+                anchor_y=y1,
+                pill_w=pill_w,
+                pill_h=pill_h,
+                img_w=img_w,
+                img_h=img_h,
+                placed_rects=placed_label_rects,
+                reserved_top_rects=reserved_rects,
+            )
+            placed_label_rects.append((lx1, ly1, lx2, ly2))
+
+            # Nền tối tương phản cao + viền màu theo hộp bao để dễ đọc ở khu vực đông người.
+            cv2.rectangle(canvas, (lx1, ly1), (lx2, ly2), (18, 22, 26), -1)
+            cv2.rectangle(canvas, (lx1, ly1), (lx2, ly2), box_color, 1)
             cv2.putText(
                 canvas,
                 label,
-                (x1, max(20, y1 - 8)),
+                (lx1 + pad_x, ly1 + pad_y + th),
                 cv2.FONT_HERSHEY_SIMPLEX,
-                0.55,
-                (0, 220, 0),
-                2,
+                font_scale,
+                (255, 255, 255),
+                text_thick,
                 cv2.LINE_AA,
             )
 
@@ -732,16 +1402,28 @@ def render_annotated_image(
             num_pts = pts.shape[0]
 
             for i_start, i_end in COCO_SKELETON_EDGES:
-                if _is_keypoint_drawable(pts, confs, i_start, kpt_thresh) and _is_keypoint_drawable(
-                    pts, confs, i_end, kpt_thresh
+                if _is_keypoint_drawable(
+                    pts, confs, i_start, kpt_thresh, image_shape=canvas.shape
+                ) and _is_keypoint_drawable(
+                    pts, confs, i_end, kpt_thresh, image_shape=canvas.shape
                 ):
-                    p1 = (int(round(float(pts[i_start, 0]))), int(round(float(pts[i_start, 1]))))
-                    p2 = (int(round(float(pts[i_end, 0]))), int(round(float(pts[i_end, 1]))))
-                    cv2.line(canvas, p1, p2, (255, 180, 0), 2, cv2.LINE_AA)
+                    p1 = _round_point_clamped(
+                        float(pts[i_start, 0]), float(pts[i_start, 1]), img_w, img_h
+                    )
+                    p2 = _round_point_clamped(
+                        float(pts[i_end, 0]), float(pts[i_end, 1]), img_w, img_h
+                    )
+                    cv2.line(canvas, p1, p2, bone_color, line_thick, cv2.LINE_AA)
 
+            # Phân biệt rõ khi hiển thị điểm khớp chưa có confidence (vòng tròn rỗng) vs có conf.
+            circle_thickness = 1 if confs is None else -1
             for k_idx in range(num_pts):
-                if _is_keypoint_drawable(pts, confs, k_idx, kpt_thresh):
-                    center = (int(round(float(pts[k_idx, 0]))), int(round(float(pts[k_idx, 1]))))
-                    cv2.circle(canvas, center, 4, (0, 80, 255), -1, cv2.LINE_AA)
+                if _is_keypoint_drawable(pts, confs, k_idx, kpt_thresh, image_shape=canvas.shape):
+                    center = _round_point_clamped(
+                        float(pts[k_idx, 0]), float(pts[k_idx, 1]), img_w, img_h
+                    )
+                    cv2.circle(
+                        canvas, center, kpt_radius, joint_color, circle_thickness, cv2.LINE_AA
+                    )
 
     return canvas

@@ -45,16 +45,85 @@ class TestPoseConfigAndSecurity:
     """Kiểm tra YAML, CLI override, YOLO_AUTOINSTALL, model allowlist và `--save-output`."""
 
     def test_load_default_yaml(self) -> None:
-        """Đọc đúng các thông số nền trong configs/default.yaml."""
+        """Đọc đúng các thông số nền trong configs/default.yaml (đồng bộ Phase 1.3B.1)."""
         cfg = load_config("configs/default.yaml", project_root=PROJECT_ROOT, process_env={})
         assert cfg.model.path == (PROJECT_ROOT / "models" / "yolov8n-pose.pt").resolve()
         assert cfg.model.device == "cpu"
-        assert cfg.model.imgsz == 640
-        assert cfg.model.confidence == pytest.approx(0.25)
+        assert cfg.model.imgsz == 768
+        assert cfg.model.confidence == pytest.approx(0.40)
         assert cfg.model.expected_keypoints == 17
         assert cfg.visualization.show_bbox is True
         assert cfg.visualization.show_skeleton is True
+        assert cfg.visualization.keypoint_confidence_threshold == pytest.approx(0.40)
+        assert cfg.pose_quality.min_confident_keypoints == 4
+        assert cfg.pose_quality.min_core_keypoints == 2
         assert cfg.save_outputs is False
+
+    def test_default_imgsz_768_fallback_and_640_cli_override(self, tmp_path: Path) -> None:
+        """Mặc định imgsz là 768 khi YAML bỏ trống và vẫn hỗ trợ --imgsz 640 qua CLI."""
+        assert PoseModelConfig(path=tmp_path / "models" / "yolov8n-pose.pt").imgsz == 768
+
+        cfg_dir = tmp_path / "configs"
+        cfg_dir.mkdir()
+        (cfg_dir / "minimal.yaml").write_text(
+            "model:\n  path: models/yolov8n-pose.pt\n  device: cpu\n",
+            encoding="utf-8",
+        )
+        cfg_default = load_config("configs/minimal.yaml", project_root=tmp_path, process_env={})
+        assert cfg_default.model.imgsz == 768
+        assert cfg_default.visualization.show_bbox is True
+        assert cfg_default.visualization.show_skeleton is True
+        assert cfg_default.save_outputs is False
+
+        cfg_640 = load_config(
+            "configs/default.yaml",
+            project_root=PROJECT_ROOT,
+            cli_overrides={"imgsz": 640},
+            process_env={},
+        )
+        assert cfg_640.model.imgsz == 640
+
+    @pytest.mark.parametrize(
+        ("yaml_snippet", "expected_field"),
+        [
+            ('runtime:\n  save_outputs: "false"\n', "runtime.save_outputs"),
+            ("runtime:\n  save_outputs: 0\n", "runtime.save_outputs"),
+            ("runtime:\n  save_outputs: null\n", "runtime.save_outputs"),
+            ('visualization:\n  show_bbox: "false"\n', "visualization.show_bbox"),
+            ("visualization:\n  show_bbox: 1\n", "visualization.show_bbox"),
+            ("visualization:\n  show_bbox: null\n", "visualization.show_bbox"),
+            ('visualization:\n  show_skeleton: "true"\n', "visualization.show_skeleton"),
+            ("visualization:\n  show_skeleton: 0\n", "visualization.show_skeleton"),
+            ("visualization:\n  show_skeleton: null\n", "visualization.show_skeleton"),
+        ],
+    )
+    def test_strict_boolean_config_validation_rejects_non_bool(
+        self, tmp_path: Path, yaml_snippet: str, expected_field: str
+    ) -> None:
+        """Phase 1.3B.1: Từ chối chuỗi/số/null cho save_outputs, show_bbox, show_skeleton."""
+        cfg_dir = tmp_path / "configs"
+        cfg_dir.mkdir()
+        (cfg_dir / "bad_bool.yaml").write_text(
+            "model:\n  path: models/yolov8n-pose.pt\n  device: cpu\n" + yaml_snippet,
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match=expected_field):
+            load_config("configs/bad_bool.yaml", project_root=tmp_path, process_env={})
+
+    def test_strict_boolean_config_accepts_explicit_yaml_booleans(self, tmp_path: Path) -> None:
+        """Phase 1.3B.1: Chấp nhận đúng boolean YAML true/false và giữ mặc định an toàn."""
+        cfg_dir = tmp_path / "configs"
+        cfg_dir.mkdir()
+        (cfg_dir / "valid_bool.yaml").write_text(
+            "model:\n  path: models/yolov8n-pose.pt\n  device: cpu\n"
+            "visualization:\n  show_bbox: false\n  show_skeleton: false\n"
+            "runtime:\n  save_outputs: true\n",
+            encoding="utf-8",
+        )
+        cfg = load_config("configs/valid_bool.yaml", project_root=tmp_path, process_env={})
+        assert cfg.visualization.show_bbox is False
+        assert cfg.visualization.show_skeleton is False
+        assert cfg.save_outputs is True
 
     def test_config_override_priority(self, tmp_path: Path) -> None:
         """Xác minh thứ tự ưu tiên: CLI > Process env > .env > YAML."""
@@ -131,7 +200,7 @@ class TestPoseConfigAndSecurity:
         assert not missing_path.exists()
 
     def test_reject_unapproved_model_filename_or_external_path(self, tmp_path: Path) -> None:
-        """Chặn nạp trọng số chưa phê duyệt (như yolov8s-pose.pt hoặc ngoài thư mục models/)."""
+        """Chặn trọng số chưa duyệt, trùng tên ở thư mục con hoặc ngoài models/."""
         unapproved = tmp_path / "models" / "yolov8s-pose.pt"
         with pytest.raises(ValueError, match="chưa được phê duyệt"):
             validate_approved_model_path(unapproved, project_root=tmp_path)
@@ -139,6 +208,39 @@ class TestPoseConfigAndSecurity:
         outside = tmp_path / "other" / "yolov8n-pose.pt"
         with pytest.raises(ValueError, match="ngoài thư mục được phép"):
             validate_approved_model_path(outside, project_root=tmp_path)
+
+        # Phase 1.3B.1: Chặn model trùng tên trong thư mục con `models/other/yolov8n-pose.pt`!
+        nested_same_name = tmp_path / "models" / "other" / "yolov8n-pose.pt"
+        with pytest.raises(ValueError, match="ngoài thư mục được phép"):
+            validate_approved_model_path(nested_same_name, project_root=tmp_path)
+        with pytest.raises(ValueError, match="ngoài thư mục được phép"):
+            validate_approved_model_path(
+                Path("models/other/yolov8n-pose.pt"), project_root=tmp_path
+            )
+
+        # Chặn đường dẫn traversal kiểu `models/other/../yolov8n-pose.pt`
+        with pytest.raises(ValueError, match="ngoài thư mục được phép"):
+            validate_approved_model_path(
+                Path("models/other/../yolov8n-pose.pt"), project_root=tmp_path
+            )
+
+        # Chặn đường dẫn ngoài workspace
+        with pytest.raises(ValueError, match="ngoài thư mục được phép"):
+            validate_approved_model_path(tmp_path.parent / "yolov8n-pose.pt", project_root=tmp_path)
+
+        # Chấp nhận đường dẫn tương đối và tuyệt đối hợp lệ trực tiếp tại `models/yolov8n-pose.pt`
+        expected = (tmp_path / "models" / "yolov8n-pose.pt").resolve()
+        assert (
+            validate_approved_model_path(Path("models/yolov8n-pose.pt"), project_root=tmp_path)
+            == expected
+        )
+        assert (
+            validate_approved_model_path(
+                tmp_path / "models" / "yolov8n-pose.pt", project_root=tmp_path
+            )
+            == expected
+        )
+        assert validate_approved_model_path(expected, project_root=tmp_path) == expected
 
     def test_yolo_autoinstall_true_raises_and_cache_forced_in_workspace(
         self, tmp_path: Path
@@ -333,6 +435,11 @@ class TestPoseInspectionEdgeCases:
         assert report.keypoint_conf_present is False
         assert report.detections[0].valid_coordinate_keypoints_count == 17
         assert report.detections[0].confident_keypoints_count is None
+        # Phase 1.3A.1: Thiếu keypoints.conf tuyệt đối không được đánh dấu `sufficient`.
+        assert report.detections[0].quality_status == "low_quality"
+        assert report.qualified_person_count == 0
+        assert report.low_quality_person_count == 1
+        assert any("keypoints.conf=None" in r for r in report.detections[0].quality_reasons)
 
     def test_edge_7_test_a_unexpected_detection_fails(self) -> None:
         """EDGE CASE 7: Test A phát hiện người ngoài dự kiến phải báo FAIL, không báo PASS."""
@@ -383,6 +490,81 @@ class TestPoseInspectionEdgeCases:
         report = inspect_pose_result(res, (480, 640, 3), 25.0, "Unit NaN")
         assert report.is_valid is False
         assert report.all_keypoints_finite is False
+
+    def test_smoke_cli_keypoint_confidence_pose_quality_sync_and_existing_output(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        """Phase 1.3A.1: Đồng bộ --keypoint-confidence, pose_quality và xử lý FileExistsError."""
+        args = parse_args(["--keypoint-confidence", "0.55"])
+        assert args.keypoint_confidence == pytest.approx(0.55)
+
+        cfg_dir = tmp_path / "configs"
+        cfg_dir.mkdir()
+        (cfg_dir / "default.yaml").write_text(
+            "model:\n"
+            "  path: models/yolov8n-pose.pt\n"
+            "  device: cpu\n"
+            "  confidence: 0.40\n"
+            "pose_quality:\n"
+            "  min_confident_keypoints: 6\n"
+            "  min_core_keypoints: 3\n"
+            "visualization:\n"
+            "  keypoint_confidence_threshold: 0.40\n",
+            encoding="utf-8",
+        )
+        out_dir = tmp_path / "results" / "tmp"
+        out_dir.mkdir(parents=True)
+        in_img = out_dir / "in_bus.jpg"
+        cv2.imwrite(str(in_img), build_synthetic_empty_image(120, 160))
+        existing_out = out_dir / "already_exists.jpg"
+        existing_out.write_bytes(b"original-bytes-must-stay")
+
+        captured_quality_cfgs: list[object] = []
+        orig_inspect = inspect_pose_result
+
+        def spy_inspect(*a: object, **kw: object):
+            captured_quality_cfgs.append(kw.get("quality_config"))
+            return orig_inspect(*a, **kw)
+
+        class FakeModel:
+            task = "pose"
+
+            def predict(self, **_kw: object) -> list[SimpleNamespace]:
+                return [
+                    SimpleNamespace(
+                        boxes=SimpleNamespace(
+                            xyxy=np.array([[10.0, 10.0, 100.0, 110.0]], dtype=np.float32),
+                            conf=np.array([0.9], dtype=np.float32),
+                        ),
+                        keypoints=SimpleNamespace(
+                            xy=np.ones((1, 17, 2), dtype=np.float32) * 50.0,
+                            conf=np.full((1, 17), 0.85, dtype=np.float32),
+                        ),
+                    )
+                ]
+
+        monkeypatch.setattr(
+            "scripts.smoke_test_pose.load_pose_model", lambda *_a, **_kw: FakeModel()
+        )
+        monkeypatch.setattr("scripts.smoke_test_pose.inspect_pose_result", spy_inspect)
+
+        rc = main(
+            [
+                "--skip-test-a",
+                "--image",
+                str(in_img),
+                "--keypoint-confidence",
+                "0.50",
+                "--save-output",
+                "results/tmp/already_exists.jpg",
+            ],
+            project_root=tmp_path,
+        )
+        assert rc == 1
+        assert existing_out.read_bytes() == b"original-bytes-must-stay"
+        assert len(captured_quality_cfgs) == 1
+        assert getattr(captured_quality_cfgs[0], "min_confident_keypoints", None) == 6
+        assert getattr(captured_quality_cfgs[0], "min_core_keypoints", None) == 3
 
 
 # ==============================================================================

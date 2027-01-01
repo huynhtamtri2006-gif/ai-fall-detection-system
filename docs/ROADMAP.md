@@ -58,11 +58,32 @@ Nguyên tắc xuyên suốt: **Hoàn thành và nghiệm thu từng giai đoạn
   - Xây dựng `backend/core/video_source.py` (`MP4VideoSource`): chỉ chấp nhận `.mp4` cục bộ (từ chối camera index/URL/RTSP), trích xuất metadata, gán `camera_session_id`, phân tách timestamp container vs ước tính FPS vs không khả dụng, giải phóng `VideoCapture` an toàn.
   - Xây dựng `backend/core/video_pipeline.py` (`VideoPosePipeline`) và CLI `scripts/demo_video.py` (`--video`, `--max-frames`, `--preview`, `--save-output`, `--confidence`, `--imgsz`), mặc định không lưu video và không bật preview, chặn ghi ngoài `results/tmp/` và không vẽ nhãn `NORMAL`/`FALL`.
   - Viết `tests/test_video_source.py` và `tests/test_video_pipeline.py` (tổng **56/56 Pytest PASS**, Ruff/py_compile/pip check = 0) và kiểm thử toàn bộ 2 video MP4 thực tế (`video_test_1.mp4` 196 frame, `video_test_2.mp4` 345 frame) trên CPU.
-- **Sản phẩm bàn giao:** `backend/core/pose_utils.py`, `backend/core/video_source.py`, `backend/core/video_pipeline.py`, `scripts/demo_video.py`, `tests/test_video_source.py`, `tests/test_video_pipeline.py`, cập nhật tài liệu & Draft Pull Request về `main`.
-- **Tiêu chí nghiệm thu & Điểm dừng:** Chờ người dùng nghiệm thu và phê duyệt merge PR; **chưa bắt đầu Phase 1.4 (`ByteTrack`)**.
+- **Sản phẩm bàn giao:** `backend/core/pose_utils.py`, `backend/core/video_source.py`, `backend/core/video_pipeline.py`, `scripts/demo_video.py`, `tests/test_video_source.py`, `tests/test_video_pipeline.py`, cập nhật tài liệu & Pull Request `#1` về `main`.
 
-### Phase 1.4 — Pose Estimation & Tracking (Single-Pass `YOLOv8n-Pose` + `ByteTrack`)
-- **Mục tiêu:** Tích hợp một lần suy luận duy nhất mỗi frame bằng `model.track(persist=True, tracker="bytetrack.yaml")`, vẽ overlay trực quan và xử lý toàn bộ tình huống biên của tracker.
+### Phase 1.3A — Hiệu chỉnh chất lượng Pose, False Positive & Bảo mật đường dẫn — `COMPLETED (Đã review -> tiếp nối Phase 1.3A.1)`
+- **Mục tiêu:** Khắc phục 5 vấn đề phát hiện khi review độc lập Phase 1.3 trước khi merge PR `#1`: (1) False Positive vùng cây trên Video 02, (2) nhãn `Person #N` gây hiểu nhầm thành Track ID, (3) chồng chéo/cắt mép nhãn và nhiễu skeleton, (4) lỗ hổng resolve đường dẫn trước kiểm tra symlink/junction, và (5) nguy cơ ghi đè video nguồn khác hoặc tệp kết quả cũ.
+- **Nhiệm vụ đã triển khai trên nhánh `feat/phase-1.3-video-pipeline` (CHƯA commit/push):**
+  - Vá triệt để kiểm tra symlink/junction trên `results/`, `results/tmp/`, `models/`, `.cache/` trước `.resolve()` và cấm mặc định ghi đè tệp đã tồn tại (`FileExistsError` + `os.path.samefile`).
+  - Thực nghiệm độc lập 4 ngưỡng person confidence (`0.25`, `0.40`, `0.50`, `0.60`) và cập nhật cấu hình cân bằng `0.40` / `keypoint_confidence_threshold=0.40` kèm `pose_quality` (phân biệt detection thô / đạt chất lượng / thiếu khớp / hình học lỗi, không loại người nằm ngang hay đứng yên).
+  - Nâng cấp overlay (`Phat hien #N`, nền tương phản, chống cắt mép, dịch nhãn chống chồng chéo, HUD `Chua co Track ID`), bổ sung kiểm thử hồi quy đạt **62/62 Pytest PASS** và xuất hai video so sánh `video_test_1_phase_1_3a.mp4`, `video_test_2_phase_1_3a.mp4`.
+
+### Phase 1.3A.1 — Hoàn thiện chất lượng Pose, kiểm soát False Positive & Kiểm thử hồi quy — `COMPLETED (Đã review độc lập -> tiếp nối Phase 1.3B.1)`
+- **Mục tiêu:** Xử lý triệt để các phát hiện review sau Phase 1.3A: (1) tái hiện và khảo sát nguyên nhân 14 lượt False Positive vùng cây trên Video 02 ở `imgsz=640, conf=0.40`, (2) vá bảo mật symlink/junction cho các thư mục cache con và đường dẫn model trước `.resolve()`, (3) siết đánh giá thiếu `keypoints.conf` (không đánh dấu `sufficient`), đồng nhất biên tọa độ `[0, W) x [0, H)` với logic vẽ và kiểm tra `NaN`/`Inf`/kiểu dữ liệu/giới hạn cho `PoseQualityConfig`, (4) thực nghiệm có kiểm soát `imgsz` (`640/768/960`), (5) làm rõ HUD (`Phat hien tho / Pose du du lieu / Chua co Track ID`) và đồng bộ `scripts/smoke_test_pose.py` với `VideoPosePipeline`.
+- **Kết quả đạt được & Review độc lập:** Tổng `77/77` Pytest PASS; đối chiếu độc lập xác nhận 4 video khớp SHA-256, `640` còn `14` frame nhận diện nhầm cây trong khi `768` không thấy khung nhận diện nhầm cây qua kiểm tra video đầu ra (frame `276`: `640` nhận `3` người thật + `1` cây; `768` nhận `6` người thật), nhưng `768` vẫn có trường hợp bỏ sót người ở frame `112`/`304`, một số người ngồi/ở xa chưa được nhận diện và thời gian xử lý Video 02 có `VideoWriter` tăng khoảng `23,4%` (`30,62s -> 37,80s`).
+
+### Phase 1.3B.1 — Chốt cấu hình AI, hoàn thiện tình huống biên và kiểm thử cuối — `COMPLETED, WAITING FOR COMMIT AND PUSH APPROVAL`
+- **Mục tiêu:** Hoàn thiện 2 tình huống biên cuối cùng từ review độc lập và chốt cấu hình mặc định tạm thời `imgsz=768` cho pipeline MP4 (giữ `--imgsz 640` làm cấu hình nhẹ đối chiếu khi triển khai webcam) trước bước đồng bộ GitHub.
+- **Nhiệm vụ đã triển khai (CHƯA stage/commit/push):**
+  - Bổ sung xác thực Boolean nghiêm ngặt (`_require_strict_bool`) cho `runtime.save_outputs`, `visualization.show_bbox`, `visualization.show_skeleton` trong `load_config()`.
+  - Siết `validate_approved_model_path()` chỉ cho phép tệp trọng số trực tiếp tại `models/yolov8n-pose.pt` (chặn `models/other/yolov8n-pose.pt` và đường dẫn traversal/alias, giữ bảo vệ symlink/junction trước `.resolve()`).
+  - Đồng bộ `imgsz: 768` trong `configs/default.yaml`, `pose_utils.py`, CLI và kiểm thử; đạt **89/89 Pytest PASS**, kiểm chứng headless đủ `196/196` frame Video 01, `345/345` frame Video 02 và xác minh `--imgsz 640` hoạt động bình thường.
+
+### Phase 1.3B.2 — Cập nhật Pull Request #1 & Nghiệm thu Merge — `NOT STARTED`
+- **Mục tiêu:** Sau khi người dùng kiểm tra báo cáo Phase 1.3B.1 và gửi Prompt 01.3B.2 riêng biệt, thực hiện stage, commit, push đúng 13 tệp lên nhánh `feat/phase-1.3-video-pipeline`, cập nhật mô tả Pull Request `#1` và chỉ merge vào `main` khi có phê duyệt tường minh.
+- **Tiêu chí nghiệm thu & Điểm dừng:** Hoàn tất nghiệm thu Phase 1.3B.2 rồi mới xin phê duyệt chuyển sang **Phase 1.4 (`ByteTrack`)**.
+
+### Phase 1.4 — Pose Estimation & Tracking (Single-Pass `YOLOv8n-Pose` + `ByteTrack`) — `NOT STARTED`
+- **Mục tiêu:** Tích hợp một lần suy luận duy nhất mỗi frame bằng `model.track(persist=True, tracker="bytetrack.yaml")`, vẽ overlay trực quan, duy trì `Track ID` tạm thời xuyên suốt video và xử lý toàn bộ tình huống biên của tracker. *(Lưu ý: `ByteTrack` giúp theo dõi chuỗi thời gian nhưng **không bảo đảm loại bỏ mọi False Positive**.)*
 - **Nhiệm vụ:**
   - Xây dựng `backend/core/pose_tracker.py` sử dụng `model.track(frame, persist=True, tracker="bytetrack.yaml")` (tuyệt đối không gọi `predict()` rồi `track()` lặp lại) và **kiểm chứng đầy đủ toàn bộ pipeline ByteTrack** với bộ giải tuyến tính tích hợp trong `ultralytics==8.4.268` (dưới chế độ `YOLO_AUTOINSTALL=False`).
   - Triển khai hàm `reset()` để xóa trạng thái tracker khi đổi nguồn video hoặc phiên camera.
@@ -70,7 +91,16 @@ Nguyên tắc xuyên suốt: **Hoàn thành và nghiệm thu từng giai đoạn
   - Xây dựng `backend/core/visualizer.py` vẽ bounding box, 17 keypoints skeleton, `Track ID` tạm thời và chỉ số hiệu năng.
   - Xây dựng script chạy demo trên tệp MP4 (`scripts/run_pose_demo.py`).
 - **Sản phẩm bàn giao:** `backend/core/pose_tracker.py`, `backend/core/visualizer.py`, `scripts/run_pose_demo.py`, `tests/test_pose_tracker.py`.
-- **Tiêu chí nghiệm thu & Checkpoint:** Chạy single-pass trên video MP4 không lỗi crash, hiển thị đúng bbox + skeleton + `Track ID`, `reset()` hoạt động sạch, unit tests đạt `PASS`.
+- **Tiêu chí nghiệm thu bắt buộc cho Phase 1.4 (bổ sung từ Phase 1.3A.1):**
+  1. Kiểm tra trên **chính Video 02** (`video_test_2.mp4`) đã dùng ở Phase 1.3A.1 (bên cạnh các kịch bản kiểm thử tự động).
+  2. **Duy trì `Track ID` ổn định của hai người ban đầu** khi hai người mới đi vào khung hình.
+  3. **Cấp `Track ID` mới hợp lệ** cho các người mới xuất hiện mà không làm ghi đè ID đang tồn tại.
+  4. **Theo dõi và báo cáo trung thực hiện tượng `ID switch` và mất dấu (`track loss`)** xuyên suốt video.
+  5. **Xử lý an toàn các detection chưa được cấp `Track ID`** (`boxes.id is None`) mà không gây crash hay gán nhầm ID.
+  6. **Reset tracker sạch sẽ khi đổi video hoặc phiên camera**, tránh rò rỉ ID/trạng thái giữa hai video.
+  7. **Khảo sát hành vi xuất hiện chập chờn hoặc kéo dài của False Positive** dưới góc nhìn tracking (ghi nhận trung thực, không tuyên bố ByteTrack tự động diệt sạch mọi False Positive).
+  8. **Tuyệt đối không trộn lịch sử tư thế (pose history)** của các người khác nhau khi có nhiều đối tượng, xuất hiện mới hoặc đổi ID.
+  9. Toàn bộ unit test/integration test, `ruff` và kiểm tra bảo mật đạt `PASS`; cập nhật `progress.md` và dừng chờ phê duyệt.
 
 ### Phase 1.5 — Tích hợp và kiểm thử Webcam (Có điều kiện cho phép)
 - **Mục tiêu:** Tích hợp chế độ đọc webcam laptop dùng `time.monotonic()` làm mốc `dt` thực tế và kiểm thử trực tiếp **chỉ khi người dùng cấp quyền mở webcam**.

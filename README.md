@@ -1,6 +1,6 @@
 # FallGuard AI — Hệ thống phát hiện người té ngã bằng AI qua camera thời gian thực
 
-> **Trạng thái hiện tại:** `Phase 1.3 — Hoàn thành pipeline xử lý video MP4 bằng YOLOv8n-Pose trên CPU (PENDING USER ACCEPTANCE)` trên nhánh `feat/phase-1.3-video-pipeline` (đã đồng bộ Checkpoint 03 `190b7fa` trên `main`, thiết lập giấy phép `AGPL-3.0-only`, hoàn thiện `backend/core/pose_utils.py`, `backend/core/video_source.py`, `backend/core/video_pipeline.py`, CLI `scripts/demo_video.py`, đạt **56/56 Pytest PASS** và vượt qua kiểm thử toàn bộ 2 video MP4 thực tế trên CPU; **chưa merge vào `main`, chưa có Tracking/ByteTrack, chưa mở webcam, chưa có phát hiện té ngã, Phase 1.4 chưa bắt đầu**).
+> **Trạng thái hiện tại:** `Phase 1.3B.1 — COMPLETED, WAITING FOR COMMIT AND PUSH APPROVAL` trên nhánh `feat/phase-1.3-video-pipeline` (đã chốt cấu hình mặc định tạm thời `imgsz=768, conf=0.40, kpt_conf=0.40` cho pipeline MP4 và giữ `--imgsz 640` làm cấu hình nhẹ đối chiếu; vá xác thực Boolean nghiêm ngặt trong `load_config()` và giới hạn chính xác đường dẫn `models/yolov8n-pose.pt` chặn thư mục con trùng tên; đạt **89/89 Pytest PASS** và kiểm chứng headless đủ `196/196` frame Video 01, `345/345` frame Video 02; **CHƯA stage/commit/push, CHƯA merge PR `#1`, chưa có Tracking/ByteTrack, chưa mở webcam, chưa phát hiện té ngã, Phase 1.3B.2 và Phase 1.4 chưa bắt đầu**).
 
 > **Tuyên bố miễn trừ trách nhiệm:** FallGuard AI là **nguyên mẫu nghiên cứu (Research Prototype)** phục vụ mục đích học tập, thực nghiệm AI Engineering và xây dựng portfolio. Hệ thống **không phải thiết bị y tế**, không phải hệ thống an toàn đã được chứng nhận và **không thể thay thế hoàn toàn việc giám sát, hỗ trợ trực tiếp của con người**.
 
@@ -32,9 +32,9 @@ Té ngã là sự cố nguy hiểm đối với người cao tuổi hoặc ngư�
 
 ## 3. Phân biệt trạng thái triển khai
 
-| Nhóm hạng mục | Trạng thái hiện tại (Phase 1.3 — PENDING USER ACCEPTANCE) |
+| Nhóm hạng mục | Trạng thái hiện tại (Phase 1.3B.1 — WAITING FOR COMMIT AND PUSH APPROVAL) |
 | :--- | :--- |
-| **Đã hoàn thành** | Kiểm tra môi trường & 15 tài liệu nền (Checkpoint `bc2d0b8`), `.venv` Python 3.12.10 CPU-first (Checkpoint `2371fe1`), smoke test ảnh tĩnh YOLOv8n-Pose + giấy phép `AGPL-3.0-only` & `docs/THIRD_PARTY_NOTICES.md` (Checkpoint `190b7fa`), và **Phase 1.3 trên nhánh `feat/phase-1.3-video-pipeline`**: mô-đun đọc video MP4 (`backend/core/video_source.py`), pipeline YOLOv8n-Pose video (`backend/core/video_pipeline.py`), CLI `scripts/demo_video.py`, **56/56 Pytest PASS** và kiểm thử toàn bộ 2 video MP4 thực tế (`video_test_1.mp4`: 196/196 frame; `video_test_2.mp4`: 345/345 frame) trên CPU. |
+| **Đã hoàn thành** | Kiểm tra môi trường & 15 tài liệu nền (Checkpoint `bc2d0b8`), `.venv` Python 3.12.10 CPU-first (Checkpoint `2371fe1`), smoke test ảnh tĩnh YOLOv8n-Pose + giấy phép `AGPL-3.0-only` & `docs/THIRD_PARTY_NOTICES.md` (Checkpoint `190b7fa`), và **Phase 1.3 / 1.3A / 1.3A.1 / 1.3B.1 trên nhánh `feat/phase-1.3-video-pipeline`**: mô-đun đọc video MP4 (`backend/core/video_source.py`), pipeline YOLOv8n-Pose video (`backend/core/video_pipeline.py`), bảo mật đường dẫn output/cache/model & xác thực Boolean nghiêm ngặt, chốt mặc định tạm thời `imgsz=768` cho MP4 (hỗ trợ `--imgsz 640`), kiểm soát chất lượng Pose, CLI `scripts/demo_video.py` & `scripts/smoke_test_pose.py` đồng bộ, **89/89 Pytest PASS** và kiểm chứng toàn bộ 2 video MP4 thực tế trên CPU. |
 | **Chưa triển khai (Dự kiến từ Phase 1.4 đến Phase 7)** | Tích hợp single-pass `YOLOv8n-Pose + ByteTrack` (Phase 1.4), Webcam có phép (Phase 1.5), Benchmark FPS chính thức (Phase 1.6), Fall Detection Engine (Phase 2), Dataset & Evaluation (Phase 3), huấn luyện ML/DL (Phase 4), Backend FastAPI/SQLite/Video Stream/Telegram (Phase 5), Frontend React Dashboard (Phase 6) & GitHub Actions CI (Phase 7). |
 
 ### Chức năng dự kiến — Nhóm MVP (Phase 1 đến Phase 5 cơ bản)
@@ -92,7 +92,7 @@ Chi tiết kiến trúc 16 thành phần và toàn bộ 8 sơ đồ kỹ thuật
 | **Phase 0 & 0.1 (+ 00.2–00.3)** | Khởi tạo, kiểm tra môi trường, nghiên cứu, review tài liệu & Checkpoint GitHub đầu tiên (`bc2d0b8`) | **Hoàn thành (VERIFIED)** |
 | **Phase 1.1 & 1.1A (+ 01.1B)** | Thiết lập `.venv` Python 3.12.10 CPU-first, review dependency & Checkpoint GitHub 02 (`2371fe1`) | **Hoàn thành (VERIFIED)** |
 | **Phase 1.2 & 1.2A (+ 01.2B)** | Tải & xác minh `yolov8n-pose.pt`, `configs/default.yaml`, `scripts/smoke_test_pose.py`, 20/20 Pytest PASS, thiết lập giấy phép `AGPL-3.0-only` & Checkpoint 03 (`190b7fa`) | **Hoàn thành (VERIFIED)** |
-| **Phase 1.3** | Pipeline xử lý video MP4 cục bộ bằng OpenCV + YOLOv8n-Pose CPU (`video_source.py`, `video_pipeline.py`, `scripts/demo_video.py`, 56/56 Pytest PASS & kiểm thử 2 video thực tế) | **Hoàn thành — Chờ nghiệm thu (Draft PR)** |
+| **Phase 1.3 – 1.3B.1** | Pipeline xử lý video MP4 cục bộ bằng OpenCV + YOLOv8n-Pose CPU, vá bảo mật đường dẫn/Boolean, siết kiểm soát chất lượng Pose, chốt mặc định tạm thời `imgsz=768` cho MP4 (hỗ trợ `--imgsz 640`) & nâng cấp HUD (`89/89` Pytest PASS) | **Hoàn thành — Chờ phê duyệt commit/push (Phase 1.3B.2)** |
 | **Phase 1.4–1.7** | Pose + ByteTrack (Phase 1.4), Webcam có phép (Phase 1.5), Benchmark FPS (Phase 1.6) & Review (Phase 1.7) | Chưa bắt đầu |
 | **Phase 2** | Xây dựng Fall Detection Engine (Feature Extraction theo `dt`, State Machine & Event Lifecycle) | Chưa bắt đầu |
 | **Phase 3** | Chuẩn bị Dataset, Group Split chống leakage & đánh giá Baseline (Train/Validation) | Chưa bắt đầu |
@@ -118,14 +118,18 @@ $env:YOLO_AUTOINSTALL = "False"
 .\.venv\Scripts\python.exe scripts\demo_video.py --video results/tmp/video_test_2.mp4
 ```
 
-### Tùy chọn lưu video chú thích (chỉ cho phép trong `results/tmp/`) hoặc giới hạn khung hình
+### Tùy chọn lưu video chú thích (chọn tên tệp mới chưa tồn tại trong `results/tmp/` để không ghi đè kết quả cũ), đối chiếu cấu hình nhẹ `--imgsz 640` hoặc bật chế độ chẩn đoán
 ```powershell
-.\.venv\Scripts\python.exe scripts\demo_video.py --video results/tmp/video_test_1.mp4 --save-output results/tmp/video_test_1_annotated.mp4
-.\.venv\Scripts\python.exe scripts\demo_video.py --video results/tmp/video_test_2.mp4 --save-output results/tmp/video_test_2_annotated.mp4 --max-frames 100
+.\.venv\Scripts\python.exe scripts\demo_video.py --video results/tmp/video_test_1.mp4 --save-output results/tmp/video_test_1_run_new.mp4
+.\.venv\Scripts\python.exe scripts\demo_video.py --video results/tmp/video_test_2.mp4 --imgsz 640 --save-output results/tmp/video_test_2_640_new.mp4
+.\.venv\Scripts\python.exe scripts\demo_video.py --video results/tmp/video_test_2.mp4 --max-frames 100 --diagnostic-raw
 ```
 
-- Các tham số CLI được hỗ trợ: `--video` (bắt buộc), `--config`, `--max-frames`, `--preview` (nhấn `Q` để thoát), `--save-output`, `--confidence` (ngưỡng nhận diện người, không phải xác suất té ngã), `--imgsz`.
-- **Quy trình phát triển GitHub (từ Phase 1.3):** Phát triển trên Feature Branch (`feat/phase-1.3-video-pipeline`), mở **Draft Pull Request** về `main` và chỉ merge sau khi người dùng nghiệm thu, phê duyệt.
+- Các tham số CLI được hỗ trợ: `--video` (bắt buộc), `--config`, `--max-frames`, `--preview` (nhấn `Q` để thoát), `--save-output` (mặc định cấm ghi đè tệp đã tồn tại — luôn đặt tên tệp mới), `--confidence` (mặc định `0.40`, ngưỡng nhận diện người — không phải xác suất té ngã), `--keypoint-confidence` (mặc định `0.40`), `--imgsz` (mặc định tạm thời `768` cho pipeline MP4; dùng `--imgsz 640` cho phương án nhẹ đối chiếu khi triển khai webcam), `--diagnostic-raw` (bật nhãn chẩn đoán hiển thị thêm phân loại chất lượng Pose kỹ thuật).
+- Thanh thông tin hiển thị `Phat hien tho: N | Pose du du lieu: M | Chua co Track ID` và nhãn hộp bao hiển thị `Phat hien #1 (0.90)` (kèm `[Can xac minh]` hoặc `[Chua co conf khop | Can xac minh]` nếu thiếu dữ liệu khớp):
+  - `Pose du du lieu` (`sufficient`) chỉ phản ánh **chất lượng kỹ thuật của dữ liệu Pose** (đủ số khớp hợp lệ và độ tin cậy khớp), **tuyệt đối không khẳng định đối tượng chắc chắn là người thật**.
+  - Số thứ tự `#N` được tạo lại theo từng khung hình (`model.predict()`), **không phải Track ID** xuyên suốt video. Theo dõi đối tượng bằng `ByteTrack` thuộc **Phase 1.4** (và `ByteTrack` cũng không bảo đảm loại bỏ mọi False Positive).
+- **Quy trình phát triển GitHub (từ Phase 1.3):** Phát triển trên Feature Branch (`feat/phase-1.3-video-pipeline`), mở Pull Request `#1` về `main` và chỉ stage/commit/push/merge sau khi người dùng phê duyệt từng bước.
 
 ---
 
@@ -150,8 +154,9 @@ $env:YOLO_AUTOINSTALL = "False"
 
 ## 8. Hạn chế chính đã nhận diện
 
-- Độ chính xác phụ thuộc vào góc đặt camera, điều kiện ánh sáng và mức độ che khuất cơ thể; luôn tồn tại rủi ro False Positives và False Negatives.
-- `ByteTrack` có thể gặp `ID switch` hoặc `ID reuse` khi che khuất nặng; `Track ID` không phải nhận diện danh tính con người.
+- Độ chính xác phụ thuộc vào góc đặt camera, điều kiện ánh sáng, độ phân giải suy luận (`imgsz`) và mức độ che khuất cơ thể; luôn tồn tại rủi ro False Positives và False Negatives (ví dụ: ở `imgsz=640`, thân cây tối màu trên Video 02 bị nhận diện nhầm ở 14 frame; ở mặc định tạm thời `imgsz=768`, không thấy khung nhận diện nhầm vùng cây qua kiểm tra video đầu ra nhưng vẫn còn trường hợp bỏ sót người ở frame `112`/`304`, bỏ sót một số người ngồi/ở xa và không khẳng định loại bỏ được mọi False Positive). Cấu hình `768` cũng làm tăng thời gian xử lý Video 02 kèm `VideoWriter` khoảng `23,4%` (`30,62s -> 37,80s`) và chưa được xác minh tối ưu cho webcam.
+- Đánh giá chất lượng kỹ thuật dữ liệu Pose (`Pose du du lieu` / `sufficient`) chỉ xác nhận độ đầy đủ dữ liệu tọa độ và độ tin cậy khớp, **không** thay thế xác minh đối tượng thực sự là người.
+- `ByteTrack` (Phase 1.4) có thể gặp `ID switch` hoặc `ID reuse` khi che khuất nặng, **không bảo đảm loại bỏ mọi False Positive**, và `Track ID` không phải nhận diện danh tính con người.
 - Trạng thái `RECOVERY` chỉ phản ánh sự phục hồi tư thế quan sát được qua camera, không phải đánh giá phục hồi sức khỏe.
 - Dữ liệu công khai quy mô nhỏ (như UR Fall) và chủ yếu do tình nguyện viên trẻ diễn tập; không thể thay thế đánh giá thực tế lâm sàng.
 

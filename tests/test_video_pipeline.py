@@ -6,6 +6,7 @@ kiểm thử tích hợp trên video MP4 giả lập bằng OpenCV (tách biệt
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -17,10 +18,17 @@ import pytest
 from backend.core.pose_utils import (
     PROJECT_ROOT,
     PoseModelConfig,
+    PoseQualityConfig,
     SmokeTestConfig,
     VisualizationConfig,
+    _compute_safe_label_rect,
+    _is_keypoint_drawable,
+    _rects_overlap,
     configure_process_environment,
+    inspect_pose_result,
     load_config,
+    render_annotated_image,
+    validate_approved_model_path,
     validate_video_output_path,
 )
 from backend.core.video_pipeline import VideoPosePipeline, render_video_frame_overlay
@@ -430,6 +438,530 @@ class TestVideoPipelineSecurityAndCLI:
             project_root=tmp_path,
         )
         assert rc_bad_max == 1
+
+
+# ==============================================================================
+# PHASE 1.3A — KIỂM THỬ BẢO MẬT SYMLINK/JUNCTION, CHỐNG GHI ĐÈ, CHẤT LƯỢNG & OVERLAY
+# ==============================================================================
+
+
+class TestPhase13ASecurityQualityAndOverlay:
+    """Bổ sung kiểm thử hồi quy Phase 1.3A cho toàn bộ các vấn đề đã xác minh."""
+
+    def test_symlink_at_allowed_output_dir_and_parent_dir_blocked(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Chặn khi chính `results/tmp/` hoặc thư mục cha `results/` là symlink ra ngoài."""
+        results_dir = tmp_path / "results"
+        tmp_dir = results_dir / "tmp"
+        outside_dir = tmp_path.parent / "outside_escape_dir"
+        orig_is_symlink = Path.is_symlink
+        orig_resolve = Path.resolve
+
+        # Trường hợp 1: Chính `results/tmp/` là symlink trỏ ra ngoài workspace (Vấn đề 4).
+        monkeypatch.setattr(
+            Path,
+            "is_symlink",
+            lambda self: True if self == tmp_dir else orig_is_symlink(self),
+        )
+        monkeypatch.setattr(
+            Path,
+            "resolve",
+            lambda self, strict=False: (
+                outside_dir if self == tmp_dir else orig_resolve(self, strict=strict)
+            ),
+        )
+        with pytest.raises(ValueError, match="symlink/junction"):
+            validate_video_output_path("results/tmp/out.mp4", project_root=tmp_path)
+
+        # Trường hợp 2: Thư mục cha `results/` là symlink trỏ ra ngoài workspace.
+        monkeypatch.setattr(
+            Path,
+            "is_symlink",
+            lambda self: True if self == results_dir else orig_is_symlink(self),
+        )
+        monkeypatch.setattr(
+            Path,
+            "resolve",
+            lambda self, strict=False: (
+                outside_dir if self == results_dir else orig_resolve(self, strict=strict)
+            ),
+        )
+        with pytest.raises(ValueError, match="symlink/junction"):
+            validate_video_output_path("results/tmp/out.mp4", project_root=tmp_path)
+
+    def test_windows_junction_escape_and_model_cache_symlink_blocked(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Chặn Windows junction ở thư mục đầu ra và chặn symlink trên `models/` / `.cache/`."""
+        tmp_dir = tmp_path / "results" / "tmp"
+        orig_isjunction = getattr(os.path, "isjunction", None)
+
+        monkeypatch.setattr(
+            os.path,
+            "isjunction",
+            lambda p: (
+                True if Path(p) == tmp_dir else (orig_isjunction(p) if orig_isjunction else False)
+            ),
+            raising=False,
+        )
+        with pytest.raises(ValueError, match="symlink/junction"):
+            validate_video_output_path("results/tmp/out.mp4", project_root=tmp_path)
+
+        # Kiểm tra cùng cơ chế chặn symlink trên `models/` và `.cache/`.
+        monkeypatch.setattr(os.path, "isjunction", lambda _p: False, raising=False)
+        models_dir = tmp_path / "models"
+        cache_dir = tmp_path / ".cache"
+        orig_is_symlink = Path.is_symlink
+
+        monkeypatch.setattr(
+            Path,
+            "is_symlink",
+            lambda self: True if self == models_dir else orig_is_symlink(self),
+        )
+        with pytest.raises(ValueError, match="symlink/junction"):
+            validate_approved_model_path(models_dir / "yolov8n-pose.pt", project_root=tmp_path)
+
+        monkeypatch.setattr(
+            Path,
+            "is_symlink",
+            lambda self: True if self == cache_dir else orig_is_symlink(self),
+        )
+        with pytest.raises(ValueError, match="symlink/junction"):
+            configure_process_environment(project_root=tmp_path, env={})
+
+    def test_prevent_overwriting_other_source_video_and_existing_output(
+        self, tmp_path: Path
+    ) -> None:
+        """Chặn ghi đè video đầu vào, video nguồn khác (Vấn đề 5) và tệp output đã tồn tại."""
+        vid1 = create_synthetic_mp4(
+            tmp_path / "results" / "tmp" / "video_test_1.mp4", frame_count=2
+        )
+        create_synthetic_mp4(tmp_path / "results" / "tmp" / "video_test_2.mp4", frame_count=2)
+        old_out = create_synthetic_mp4(
+            tmp_path / "results" / "tmp" / "video_test_1_annotated.mp4", frame_count=2
+        )
+
+        # Ghi đè chính video đầu vào
+        with pytest.raises(ValueError, match="ghi đè trực tiếp"):
+            validate_video_output_path(
+                "results/tmp/video_test_1.mp4",
+                project_root=tmp_path,
+                input_video_path=vid1,
+            )
+
+        # Đang chạy video_test_1.mp4 nhưng chỉ định lưu đè sang video_test_2.mp4 -> CHẶN!
+        with pytest.raises(FileExistsError, match="đã tồn tại"):
+            validate_video_output_path(
+                "results/tmp/video_test_2.mp4",
+                project_root=tmp_path,
+                input_video_path=vid1,
+            )
+
+        # Ghi đè tệp output baseline đã tồn tại -> CHẶN mặc định!
+        with pytest.raises(FileExistsError, match="đã tồn tại"):
+            validate_video_output_path(
+                old_out,
+                project_root=tmp_path,
+                input_video_path=vid1,
+            )
+
+        # Tên output mới chưa tồn tại -> HỢP LỆ
+        fresh = validate_video_output_path(
+            "results/tmp/video_test_1_phase_1_3a.mp4",
+            project_root=tmp_path,
+            input_video_path=vid1,
+        )
+        assert fresh == (tmp_path / "results" / "tmp" / "video_test_1_phase_1_3a.mp4").resolve()
+
+    def test_out_of_bounds_keypoints_and_invalid_bbox_geometry_and_invalid_conf(self) -> None:
+        """Phát hiện keypoint ngoài ảnh, hình học bbox không hợp lệ và cấu hình conf sai."""
+        # 1. Keypoints vượt phạm vi ảnh (640x480)
+        xyxy = np.array([[50.0, 50.0, 150.0, 250.0]], dtype=np.float32)
+        kpt_xy = np.ones((1, 17, 2), dtype=np.float32) * 100.0
+        kpt_xy[0, 0] = [-20.0, 100.0]  # x < 0
+        kpt_xy[0, 1] = [900.0, 100.0]  # x > width
+        kpt_xy[0, 2] = [100.0, 600.0]  # y > height
+        kpt_conf = np.full((1, 17), 0.90, dtype=np.float32)
+        res = SimpleNamespace(
+            boxes=SimpleNamespace(xyxy=xyxy, conf=np.array([0.85], dtype=np.float32)),
+            keypoints=SimpleNamespace(xy=kpt_xy, conf=kpt_conf),
+        )
+        rep = inspect_pose_result(res, (480, 640, 3), 15.0, "OOB", keypoint_conf_threshold=0.40)
+        assert rep.is_valid is True
+        assert rep.detections[0].out_of_bounds_keypoints_count == 3
+        assert rep.detections[0].in_bounds_keypoints_count == 14
+        assert rep.detections[0].confident_keypoints_count == 14
+
+        # 2. Bounding box hình học không hợp lệ (chiều rộng <= 0 và quá nhỏ)
+        bad_geom_xyxy = np.array(
+            [[100.0, 50.0, 90.0, 200.0], [10.0, 10.0, 15.0, 15.0]], dtype=np.float32
+        )
+        bad_res = SimpleNamespace(
+            boxes=SimpleNamespace(xyxy=bad_geom_xyxy, conf=np.array([0.8, 0.8], dtype=np.float32)),
+            keypoints=SimpleNamespace(
+                xy=np.ones((2, 17, 2), dtype=np.float32) * 100.0,
+                conf=np.full((2, 17), 0.8, dtype=np.float32),
+            ),
+        )
+        bad_rep = inspect_pose_result(bad_res, (480, 640, 3), 10.0, "BadGeom")
+        assert bad_rep.invalid_geometry_person_count == 2
+        assert bad_rep.qualified_person_count == 0
+        # Render không vẽ các bbox hình học không hợp lệ
+        blank = np.zeros((480, 640, 3), dtype=np.uint8)
+        rendered = render_annotated_image(blank, bad_rep, VisualizationConfig())
+        assert np.array_equal(rendered, blank)
+
+        # 3. Ngưỡng keypoint_confidence_threshold ngoài [0, 1] bị từ chối
+        with pytest.raises(ValueError, match="keypoint_confidence_threshold"):
+            load_config(
+                "configs/default.yaml",
+                project_root=PROJECT_ROOT,
+                cli_overrides={"keypoint_confidence_threshold": 1.5},
+                process_env={},
+            )
+
+    def test_partial_occlusion_and_horizontal_lying_person_never_rejected(self) -> None:
+        """Giữ nguyên người nằm ngang (width > height) và đánh dấu rõ người che khuất nặng."""
+        # Người nằm ngang (bbox 240x60 — mô phỏng người nằm trên sàn, KHÔNG loại vì aspect ratio)
+        lying_xyxy = np.array([[100.0, 340.0, 340.0, 400.0]], dtype=np.float32)
+        lying_kpts = np.ones((1, 17, 2), dtype=np.float32) * 200.0
+        lying_kpts[0, :, 1] = 370.0
+        lying_conf = np.full((1, 17), 0.10, dtype=np.float32)
+        lying_conf[0, [0, 5, 6, 11, 12, 13]] = 0.82  # 6 khớp tin cậy gồm các khớp cốt lõi
+
+        lying_res = SimpleNamespace(
+            boxes=SimpleNamespace(xyxy=lying_xyxy, conf=np.array([0.78], dtype=np.float32)),
+            keypoints=SimpleNamespace(xy=lying_kpts, conf=lying_conf),
+        )
+        rep_lying = inspect_pose_result(
+            lying_res,
+            (480, 640, 3),
+            12.0,
+            "HorizontalPerson",
+            keypoint_conf_threshold=0.40,
+            quality_config=PoseQualityConfig(),
+        )
+        assert rep_lying.is_valid is True
+        assert rep_lying.qualified_person_count == 1
+        assert rep_lying.detections[0].bbox_geometry_valid is True
+        assert rep_lying.detections[0].quality_status == "sufficient"
+
+        # Người che khuất nặng (chỉ 2 khớp đạt ngưỡng) -> giữ trong raw, đánh dấu low_quality
+        occ_conf = np.full((1, 17), 0.10, dtype=np.float32)
+        occ_conf[0, [5, 6]] = 0.70
+        occ_res = SimpleNamespace(
+            boxes=SimpleNamespace(xyxy=lying_xyxy, conf=np.array([0.55], dtype=np.float32)),
+            keypoints=SimpleNamespace(xy=lying_kpts, conf=occ_conf),
+        )
+        rep_occ = inspect_pose_result(
+            occ_res, (480, 640, 3), 12.0, "OccludedPerson", keypoint_conf_threshold=0.40
+        )
+        assert rep_occ.person_count == 1
+        assert rep_occ.low_quality_person_count == 1
+        assert rep_occ.detections[0].quality_status == "low_quality"
+
+    def test_edge_label_clamped_anti_overlap_and_input_image_unmodified(
+        self, tmp_path: Path
+    ) -> None:
+        """Nhãn sát mép không bị cắt, 2 nhãn gần nhau không chồng chéo và ảnh gốc không đổi."""
+        placed: list[tuple[int, int, int, int]] = []
+        r1 = _compute_safe_label_rect(
+            anchor_x=1240,
+            anchor_y=5,
+            pill_w=170,
+            pill_h=24,
+            img_w=1280,
+            img_h=720,
+            placed_rects=placed,
+        )
+        assert 0 <= r1[0] < r1[2] < 1280
+        assert 0 <= r1[1] < r1[3] < 720
+        placed.append(r1)
+
+        # Nhãn thứ 2 đặt cùng vị trí sát mép phải -> tự dịch tránh chồng chéo với nhãn 1
+        r2 = _compute_safe_label_rect(
+            anchor_x=1240,
+            anchor_y=5,
+            pill_w=170,
+            pill_h=24,
+            img_w=1280,
+            img_h=720,
+            placed_rects=placed,
+        )
+        assert 0 <= r2[0] < r2[2] < 1280
+        assert 0 <= r2[1] < r2[3] < 720
+        assert not _rects_overlap(r1, r2)
+
+        # Render không sửa đổi ảnh đầu vào in-place và không tăng số lần inference
+        orig = np.full((240, 320, 3), 50, dtype=np.uint8)
+        backup = orig.copy()
+        res = _make_pose_result(2, kpt_conf_value=0.85, visible_kpts=12)
+        rep = inspect_pose_result(res, orig.shape, 8.0, "EdgeOverlay", keypoint_conf_threshold=0.40)
+        vf = VideoFrame(0, orig, 0.0, "container_pos_msec", False)
+        drawn = render_video_frame_overlay(vf, rep, VisualizationConfig())
+        assert np.array_equal(orig, backup)
+        assert not np.array_equal(drawn, orig)
+
+        # Khẳng định không tăng số lần inference trên cùng frame khi bật quality + overlay
+        mp4 = create_synthetic_mp4(tmp_path / "results" / "tmp" / "once.mp4", frame_count=4)
+        out_mp4 = tmp_path / "results" / "tmp" / "once_out.mp4"
+        spy = CountingFakeModel(responses=[_make_pose_result(2, kpt_conf_value=0.85)])
+        pipeline = VideoPosePipeline(_make_test_config(tmp_path), project_root=tmp_path, model=spy)
+        run_rep = pipeline.run(mp4, save_output=out_mp4)
+        assert run_rep.is_successful is True
+        assert spy.call_count == 4
+
+
+# ==============================================================================
+# PHASE 1.3A.1 — KIỂM THỬ BẢO MẬT CACHE CON/MODEL ALIAS, BIÊN TỌA ĐỘ & CẤU HÌNH
+# ==============================================================================
+
+
+class TestPhase13A1HardeningAndQuality:
+    """Bao phủ toàn bộ yêu cầu kiểm thử bổ sung của Phase 1.3A.1 (Task 03, 04, 06, 08)."""
+
+    def test_cache_subdirectories_symlink_junction_and_override_blocked(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Chặn khi `.cache/ultralytics`, `.cache/torch` hoặc override chứa symlink/junction."""
+        ultra_cache = tmp_path / ".cache" / "ultralytics"
+        torch_cache = tmp_path / ".cache" / "torch"
+        override_link = tmp_path / ".cache" / "custom_link"
+        orig_is_symlink = Path.is_symlink
+
+        # 1. `.cache/` bình thường nhưng `.cache/ultralytics/` là symlink -> CHẶN (kể cả fallback!)
+        monkeypatch.setattr(
+            Path,
+            "is_symlink",
+            lambda self: True if self == ultra_cache else orig_is_symlink(self),
+        )
+        with pytest.raises(ValueError, match="symlink/junction"):
+            configure_process_environment(project_root=tmp_path, env={})
+        with pytest.raises(ValueError, match="symlink/junction"):
+            configure_process_environment(
+                project_root=tmp_path,
+                env={"YOLO_CONFIG_DIR": str(tmp_path.parent / "host_cache")},
+            )
+
+        # 2. `.cache/torch/` là Windows junction -> CHẶN!
+        monkeypatch.setattr(Path, "is_symlink", orig_is_symlink)
+        monkeypatch.setattr(
+            os.path,
+            "isjunction",
+            lambda p: True if Path(p) == torch_cache else False,
+            raising=False,
+        )
+        with pytest.raises(ValueError, match="symlink/junction"):
+            configure_process_environment(project_root=tmp_path, env={})
+
+        # 3. Biến môi trường override trỏ tới symlink -> CHẶN!
+        monkeypatch.setattr(os.path, "isjunction", lambda _p: False, raising=False)
+        monkeypatch.setattr(
+            Path,
+            "is_symlink",
+            lambda self: True if self == override_link else orig_is_symlink(self),
+        )
+        with pytest.raises(ValueError, match="symlink/junction"):
+            configure_process_environment(
+                project_root=tmp_path,
+                env={"YOLO_CONFIG_DIR": str(override_link)},
+            )
+
+    def test_model_alias_and_unresolved_load_config_path_blocked(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Giữ nguyên đường dẫn model chưa resolve trong load_config và chặn alias symlink."""
+        cfg_dir = tmp_path / "configs"
+        cfg_dir.mkdir()
+        (cfg_dir / "default.yaml").write_text(
+            "model:\n  path: models/alias_pose.pt\n  device: cpu\n",
+            encoding="utf-8",
+        )
+        alias_path = tmp_path.resolve() / "models" / "alias_pose.pt"
+        real_approved = tmp_path.resolve() / "models" / "yolov8n-pose.pt"
+        orig_is_symlink = Path.is_symlink
+        orig_resolve = Path.resolve
+
+        monkeypatch.setattr(
+            Path,
+            "is_symlink",
+            lambda self: True if self == alias_path else orig_is_symlink(self),
+        )
+        monkeypatch.setattr(
+            Path,
+            "resolve",
+            lambda self, strict=False: (
+                real_approved if self == alias_path else orig_resolve(self, strict=strict)
+            ),
+        )
+
+        # load_config KHÔNG được làm mất đường dẫn gốc `alias_pose.pt` trước khi kiểm tra!
+        cfg = load_config("configs/default.yaml", project_root=tmp_path, process_env={})
+        assert cfg.model.path == alias_path
+        with pytest.raises(ValueError, match="symlink/junction"):
+            validate_approved_model_path(cfg.model.path, project_root=tmp_path)
+
+        # Nếu chính `models/yolov8n-pose.pt` là symlink ra ngoài -> cũng bị chặn!
+        outside_pt = tmp_path.parent / "evil_pose.pt"
+        monkeypatch.setattr(
+            Path,
+            "is_symlink",
+            lambda self: True if self == real_approved else orig_is_symlink(self),
+        )
+        monkeypatch.setattr(
+            Path,
+            "resolve",
+            lambda self, strict=False: (
+                outside_pt if self == real_approved else orig_resolve(self, strict=strict)
+            ),
+        )
+        with pytest.raises(ValueError, match="symlink/junction"):
+            validate_approved_model_path(real_approved, project_root=tmp_path)
+
+    def test_unified_keypoint_bounds_exact_edge_and_rounding(self) -> None:
+        """Đồng nhất biên [0, W) x [0, H) giữa đếm keypoints và hàm vẽ (không lệch mép ảnh)."""
+        img_shape = (480, 640, 3)
+        kpt_xy = np.full((1, 17, 2), 100.0, dtype=np.float32)
+        kpt_xy[0, 0] = [0.0, 10.0]  # Mép trái hợp lệ (0 <= x < 640)
+        kpt_xy[0, 1] = [639.7, 479.7]  # Sát mép phải/dưới hợp lệ (< W, < H), làm tròn an toàn
+        kpt_xy[0, 2] = [640.0, 100.0]  # Bằng W -> NGOÀI phạm vi
+        kpt_xy[0, 3] = [100.0, 480.0]  # Bằng H -> NGOÀI phạm vi
+        kpt_xy[0, 4] = [-0.5, 50.0]  # Âm -> NGOÀI phạm vi
+        kpt_xy[0, 5] = [0.0, 0.0]  # Quy ước khuyết (0, 0) -> không tính trong/ngoài
+
+        kpt_conf = np.full((1, 17), 0.90, dtype=np.float32)
+        res = SimpleNamespace(
+            boxes=SimpleNamespace(
+                xyxy=np.array([[10.0, 10.0, 200.0, 300.0]], dtype=np.float32),
+                conf=np.array([0.85], dtype=np.float32),
+            ),
+            keypoints=SimpleNamespace(xy=kpt_xy, conf=kpt_conf),
+        )
+        rep = inspect_pose_result(
+            res, img_shape, 10.0, "UnifiedBounds", keypoint_conf_threshold=0.4
+        )
+        det = rep.detections[0]
+        assert det.valid_coordinate_keypoints_count == 16  # Trừ duy nhất (0, 0)
+        assert det.in_bounds_keypoints_count == 13  # 16 - 3 điểm ngoài biên (2, 3, 4)
+        assert det.out_of_bounds_keypoints_count == 3
+        assert det.confident_keypoints_count == 13
+
+        # Khẳng định 100% đồng nhất với `_is_keypoint_drawable`!
+        drawable_count = sum(
+            1
+            for i in range(17)
+            if _is_keypoint_drawable(kpt_xy[0], kpt_conf[0], i, 0.4, image_shape=img_shape)
+        )
+        assert drawable_count == det.in_bounds_keypoints_count == 13
+        assert _is_keypoint_drawable(kpt_xy[0], kpt_conf[0], 0, 0.4, image_shape=img_shape) is True
+        assert _is_keypoint_drawable(kpt_xy[0], kpt_conf[0], 1, 0.4, image_shape=img_shape) is True
+        assert _is_keypoint_drawable(kpt_xy[0], kpt_conf[0], 2, 0.4, image_shape=img_shape) is False
+        assert _is_keypoint_drawable(kpt_xy[0], kpt_conf[0], 3, 0.4, image_shape=img_shape) is False
+        assert _is_keypoint_drawable(kpt_xy[0], kpt_conf[0], 4, 0.4, image_shape=img_shape) is False
+        assert _is_keypoint_drawable(kpt_xy[0], kpt_conf[0], 5, 0.4, image_shape=img_shape) is False
+
+        # Vẽ điểm sát mép (639.7, 479.7) không gây lỗi ngoài biên và không sửa ảnh gốc
+        blank = np.zeros(img_shape, dtype=np.uint8)
+        backup = blank.copy()
+        drawn = render_annotated_image(blank, rep, VisualizationConfig())
+        assert np.array_equal(blank, backup)
+        assert not np.array_equal(drawn, blank)
+
+    @pytest.mark.parametrize(
+        "kwargs",
+        [
+            {"min_bbox_width_px": float("nan")},
+            {"min_bbox_height_px": float("inf")},
+            {"min_bbox_area_px": -10.0},
+            {"min_confident_keypoints": 18},
+            {"min_confident_keypoints": -1},
+            {"min_core_keypoints": 8},
+            {"min_confident_keypoints": 2, "min_core_keypoints": 3},
+            {"min_confident_keypoints": True},
+            {"min_bbox_width_px": "12"},
+        ],
+    )
+    def test_pose_quality_config_rejects_nan_inf_bounds_and_wrong_types(
+        self, kwargs: dict[str, Any]
+    ) -> None:
+        """Kiểm tra từ chối NaN/Inf, số khớp vượt biên và sai kiểu dữ liệu trong PoseQuality."""
+        with pytest.raises(ValueError):
+            PoseQualityConfig(**kwargs)
+
+    def test_load_config_rejects_incompatible_expected_keypoints_and_nan_conf(
+        self, tmp_path: Path
+    ) -> None:
+        """Từ chối expected_keypoints != 17 hoặc confidence NaN/Inf trong YAML/CLI."""
+        cfg_dir = tmp_path / "configs"
+        cfg_dir.mkdir()
+        (cfg_dir / "bad_kpt.yaml").write_text(
+            "model:\n  path: models/yolov8n-pose.pt\n  device: cpu\n  expected_keypoints: 15\n",
+            encoding="utf-8",
+        )
+        with pytest.raises(ValueError, match="COCO Pose"):
+            load_config("configs/bad_kpt.yaml", project_root=tmp_path, process_env={})
+
+        with pytest.raises(ValueError, match="hữu hạn"):
+            load_config(
+                "configs/default.yaml",
+                project_root=PROJECT_ROOT,
+                cli_overrides={"confidence": float("nan")},
+                process_env={},
+            )
+
+    def test_stationary_person_preserved_and_diagnostic_raw_mode(self, tmp_path: Path) -> None:
+        """Người đứng/nằm bất động qua nhiều frame KHÔNG bị loại; diagnostic_raw vẽ an toàn."""
+        mp4 = create_synthetic_mp4(tmp_path / "results" / "tmp" / "static.mp4", frame_count=3)
+        # Người nằm bất động hoàn toàn giống nhau cả 3 frame (bbox ngang 220x65)
+        static_res = SimpleNamespace(
+            boxes=SimpleNamespace(
+                xyxy=np.array([[20.0, 50.0, 240.0, 115.0]], dtype=np.float32),
+                conf=np.array([0.82], dtype=np.float32),
+            ),
+            keypoints=SimpleNamespace(
+                xy=np.full((1, 17, 2), 80.0, dtype=np.float32),
+                conf=np.full((1, 17), 0.78, dtype=np.float32),
+            ),
+        )
+        spy = CountingFakeModel(responses=[static_res])
+        out_mp4 = tmp_path / "results" / "tmp" / "static_diag.mp4"
+        report = VideoPosePipeline(
+            _make_test_config(tmp_path), project_root=tmp_path, model=spy
+        ).run(mp4, save_output=out_mp4, diagnostic_raw=True)
+
+        assert report.is_successful is True
+        assert report.frames_with_persons == 3
+        assert report.qualified_person_detections == 3
+        assert spy.call_count == 3
+        assert out_mp4.is_file() and out_mp4.stat().st_size > 0
+
+    def test_demo_video_cli_default_768_and_override_640(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Phase 1.3B.1: CLI dùng mặc định 768 từ YAML và hỗ trợ ghi đè --imgsz 640."""
+        args_640 = demo_video_parse_args(["--video", "results/tmp/v.mp4", "--imgsz", "640"])
+        assert args_640.imgsz == 640
+
+        mp4 = create_synthetic_mp4(tmp_path / "results" / "tmp" / "v_cli.mp4", frame_count=2)
+        cfg_dir = tmp_path / "configs"
+        cfg_dir.mkdir()
+        (cfg_dir / "default.yaml").write_text(
+            "model:\n  path: models/yolov8n-pose.pt\n  device: cpu\n  imgsz: 768\n",
+            encoding="utf-8",
+        )
+        spy = CountingFakeModel(responses=[_make_pose_result(0)])
+        monkeypatch.setattr("backend.core.video_pipeline.load_pose_model", lambda *_a, **_kw: spy)
+
+        # Không truyền --imgsz -> dùng mặc định 768
+        rc_default = demo_video_main(["--video", str(mp4)], project_root=tmp_path)
+        assert rc_default == 0
+        assert spy.last_kwargs["imgsz"] == 768
+
+        # Truyền --imgsz 640 -> ghi đè đúng về 640
+        rc_640 = demo_video_main(["--video", str(mp4), "--imgsz", "640"], project_root=tmp_path)
+        assert rc_640 == 0
+        assert spy.last_kwargs["imgsz"] == 640
 
 
 # ==============================================================================

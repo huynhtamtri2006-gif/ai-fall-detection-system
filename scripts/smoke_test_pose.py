@@ -34,6 +34,7 @@ from backend.core.pose_utils import (  # noqa: E402
     DetectedPose,
     PoseInspectionReport,
     PoseModelConfig,
+    PoseQualityConfig,
     SmokeTestConfig,
     VisualizationConfig,
     configure_process_environment,
@@ -57,6 +58,7 @@ __all__ = [
     "DetectedPose",
     "PoseInspectionReport",
     "PoseModelConfig",
+    "PoseQualityConfig",
     "SmokeTestConfig",
     "VisualizationConfig",
     "build_synthetic_empty_image",
@@ -131,7 +133,10 @@ def format_report(report: PoseInspectionReport, task_status: str | None = None) 
             "- Thời gian suy luận thử trên CPU (KHÔNG phải benchmark FPS): "
             f"{report.inference_time_ms:.2f} ms"
         ),
-        f"- Số lượng đối tượng phát hiện: {report.person_count}",
+        f"- Số lượng đối tượng phát hiện thô: {report.person_count} "
+        f"(Pose đủ dữ liệu kỹ thuật: {report.qualified_person_count} | "
+        f"cần xác minh: {report.low_quality_person_count} | "
+        f"hình học lỗi: {report.invalid_geometry_person_count})",
         f"- Keypoints khớp số lượng bounding box: {report.keypoints_match_boxes}",
         (
             f"- Tọa độ bbox hữu hạn: {report.all_bbox_finite} | "
@@ -143,7 +148,7 @@ def format_report(report: PoseInspectionReport, task_status: str | None = None) 
             f"{report.valid_keypoint_counts}"
         ),
         f"- Có confidence từng keypoint: {report.keypoint_conf_present}",
-        f"- Kết luận bài kiểm thử: {status_label}",
+        f"- Kết luận kiểm thử kỹ thuật (cấu trúc & vận hành mô hình): {status_label}",
     ]
     for det in report.detections:
         conf_text = f"{det.object_confidence:.4f}" if det.object_confidence is not None else "N/A"
@@ -154,10 +159,11 @@ def format_report(report: PoseInspectionReport, task_status: str | None = None) 
             else "N/A (thiếu keypoints.conf)"
         )
         lines.append(
-            f"  * Đối tượng #{det.index + 1}: conf={conf_text}, bbox=[{bbox_text}], "
+            f"  * Phát hiện #{det.index + 1}: conf={conf_text}, bbox=[{bbox_text}], "
             f"keypoints={det.keypoint_count}, "
-            f"tọa_độ_hợp_lệ={det.valid_coordinate_keypoints_count}, "
-            f"khớp>=ngưỡng_conf={kpt_conf_text}"
+            f"tọa_độ_trong_ảnh={det.in_bounds_keypoints_count}, "
+            f"khớp>=ngưỡng_conf={kpt_conf_text}, "
+            f"chất_lượng_pose={det.quality_status}"
         )
     if report.errors:
         lines.append("- Lỗi phát hiện:")
@@ -193,13 +199,22 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--imgsz",
         type=int,
         default=None,
-        help="Ghi đè kích thước cạnh ảnh đầu vào khi suy luận (ví dụ 640).",
+        help=(
+            "Ghi đè kích thước cạnh ảnh đầu vào khi suy luận (mặc định YAML 768; "
+            "có thể dùng --imgsz 640 làm cấu hình nhẹ hơn)."
+        ),
     )
     parser.add_argument(
         "--confidence",
         type=float,
         default=None,
         help="Ghi đè ngưỡng confidence phát hiện đối tượng trong [0.0, 1.0].",
+    )
+    parser.add_argument(
+        "--keypoint-confidence",
+        type=float,
+        default=None,
+        help="Ghi đè ngưỡng keypoint confidence hiển thị và đánh giá chất lượng trong [0.0, 1.0].",
     )
     parser.add_argument(
         "--image",
@@ -237,29 +252,36 @@ def main(argv: list[str] | None = None, project_root: Path = PROJECT_ROOT) -> in
         )
         return 1
 
-    configure_process_environment(project_root=project_root)
+    try:
+        configure_process_environment(project_root=project_root)
 
-    cli_overrides: dict[str, Any] = {}
-    if args.model_path is not None:
-        cli_overrides["model_path"] = args.model_path
-    if args.device is not None:
-        cli_overrides["device"] = args.device
-    if args.imgsz is not None:
-        cli_overrides["imgsz"] = args.imgsz
-    if args.confidence is not None:
-        cli_overrides["confidence"] = args.confidence
+        cli_overrides: dict[str, Any] = {}
+        if args.model_path is not None:
+            cli_overrides["model_path"] = args.model_path
+        if args.device is not None:
+            cli_overrides["device"] = args.device
+        if args.imgsz is not None:
+            cli_overrides["imgsz"] = args.imgsz
+        if args.confidence is not None:
+            cli_overrides["confidence"] = args.confidence
+        if args.keypoint_confidence is not None:
+            cli_overrides["keypoint_confidence_threshold"] = args.keypoint_confidence
 
-    config = load_config(
-        config_path=args.config,
-        project_root=project_root,
-        cli_overrides=cli_overrides,
-    )
-    model = load_pose_model(config.model, project_root=project_root)
+        config = load_config(
+            config_path=args.config,
+            project_root=project_root,
+            cli_overrides=cli_overrides,
+        )
+        model = load_pose_model(config.model, project_root=project_root)
+    except (ValueError, FileNotFoundError, FileExistsError, RuntimeError) as exc:
+        print(f"[FallGuard AI] Lỗi khởi tạo smoke test Pose: {exc}", file=sys.stderr)
+        return 1
 
     print(
         f"[FallGuard AI] Đã nạp mô hình Pose: {config.model.path.name} | "
         f"task={getattr(model, 'task', None)} | device={config.model.device} | "
-        f"imgsz={config.model.imgsz} | conf={config.model.confidence}"
+        f"imgsz={config.model.imgsz} | conf={config.model.confidence} | "
+        f"kpt_conf={config.visualization.keypoint_confidence_threshold}"
     )
 
     status_a = "SKIPPED"
@@ -275,6 +297,7 @@ def main(argv: list[str] | None = None, project_root: Path = PROJECT_ROOT) -> in
             test_name="Test A — Ảnh giả lập không có người",
             expected_keypoints=config.model.expected_keypoints,
             keypoint_conf_threshold=config.visualization.keypoint_confidence_threshold,
+            quality_config=config.pose_quality,
         )
         status_a = evaluate_test_a_status(report_a)
         print(format_report(report_a, task_status=status_a))
@@ -291,7 +314,11 @@ def main(argv: list[str] | None = None, project_root: Path = PROJECT_ROOT) -> in
         else:
             img_b = cv2.imread(str(image_b_path))
             if img_b is None:
-                raise ValueError(f"OpenCV không đọc được tệp ảnh kiểm thử: {image_b_path}")
+                print(
+                    f"[FallGuard AI] Lỗi: OpenCV không đọc được tệp ảnh kiểm thử: {image_b_path}",
+                    file=sys.stderr,
+                )
+                return 1
 
             res_b, time_b_ms = run_single_inference(model, img_b, config.model)
             report_b = inspect_pose_result(
@@ -301,6 +328,7 @@ def main(argv: list[str] | None = None, project_root: Path = PROJECT_ROOT) -> in
                 test_name=f"Test B — Ảnh tĩnh có người ({image_b_path.name})",
                 expected_keypoints=config.model.expected_keypoints,
                 keypoint_conf_threshold=config.visualization.keypoint_confidence_threshold,
+                quality_config=config.pose_quality,
             )
             status_b = evaluate_test_b_status(report_b)
             print(format_report(report_b, task_status=status_b))
@@ -310,22 +338,32 @@ def main(argv: list[str] | None = None, project_root: Path = PROJECT_ROOT) -> in
                 raw_save_target = ALLOWED_OUTPUT_SUBDIR / "smoke_test_pose_output.jpg"
 
             if raw_save_target is not None and status_b == "PASS":
-                safe_out_path = validate_save_output_path(
-                    raw_save_target,
-                    project_root=project_root,
-                    input_image_path=image_b_path,
-                )
+                try:
+                    safe_out_path = validate_save_output_path(
+                        raw_save_target,
+                        project_root=project_root,
+                        input_image_path=image_b_path,
+                    )
+                except (ValueError, FileExistsError) as exc:
+                    print(f"[FallGuard AI] Lỗi đường dẫn lưu ảnh: {exc}", file=sys.stderr)
+                    return 1
                 safe_out_path.parent.mkdir(parents=True, exist_ok=True)
                 annotated = render_annotated_image(img_b, report_b, config.visualization)
                 if not cv2.imwrite(str(safe_out_path), annotated):
-                    raise RuntimeError(f"Không thể ghi ảnh minh họa tới: {safe_out_path}")
+                    print(
+                        f"[FallGuard AI] Lỗi: Không thể ghi ảnh minh họa tới: {safe_out_path}",
+                        file=sys.stderr,
+                    )
+                    return 1
                 print(f"[Test B] Đã lưu ảnh minh họa bbox + skeleton tại: {safe_out_path}")
 
     executed_statuses = [st for st in (status_a, status_b) if st != "SKIPPED"]
     overall_pass = bool(executed_statuses) and all(st == "PASS" for st in executed_statuses)
     print(
-        f"[TỔNG KẾT PHASE 1.2] Test A: {status_a} | Test B: {status_b} | "
-        f"Tổng thể: {'PASS' if overall_pass else 'NOT PASS'}"
+        f"[TỔNG KẾT SMOKE TEST] Test A: {status_a} | Test B: {status_b} | "
+        f"Tổng thể kỹ thuật: {'PASS' if overall_pass else 'NOT PASS'} "
+        "(Lưu ý: PASS chỉ xác nhận cấu trúc dữ liệu và vận hành mô hình, "
+        "KHÔNG chứng nhận mọi lượt phát hiện đều là người thật)"
     )
     return 0 if overall_pass else 1
 

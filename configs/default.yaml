@@ -1,5 +1,5 @@
 # ==============================================================================
-# FallGuard AI — Cấu hình mặc định cho mô hình Pose Estimation (Phase 1.2)
+# FallGuard AI — Cấu hình mặc định cho mô hình Pose Estimation (Cập nhật Phase 1.3B.1)
 #
 # QUY ƯỚC PHÂN TẦNG CẤU HÌNH:
 #   Tham số CLI > Biến môi trường tiến trình > .env > configs/default.yaml > Mặc định code
@@ -8,11 +8,16 @@
 # (PROJECT_ROOT), không phụ thuộc vào thư mục làm việc hiện hành (CWD).
 #
 # LƯU Ý KỸ THUẬT:
-# - `model.confidence` là ngưỡng độ tin cậy phát hiện đối tượng người (person/pose),
-#   KHÔNG phải xác suất té ngã.
-# - `visualization.keypoint_confidence_threshold` là ngưỡng độ tin cậy để vẽ từng
-#   điểm khớp cơ thể, KHÔNG phải ngưỡng kết luận tư thế hay té ngã.
-# - Chưa khai báo ngưỡng phát hiện té ngã (Fall Detection) tại Phase 1.2.
+# - `model.imgsz` (768) là cấu hình mặc định tạm thời cho pipeline video MP4 sau thực
+#   nghiệm 640/768/960 tại Phase 1.3A.1 (giữ `--imgsz 640` làm cấu hình nhẹ để đối chiếu
+#   khi triển khai webcam ở Phase 1.5; chưa xác minh tối ưu cho webcam).
+# - `model.confidence` (0.40, chọn sau thực nghiệm đánh đổi 0.25/0.40/0.50/0.60 tại
+#   Phase 1.3A) là ngưỡng độ tin cậy phát hiện đối tượng người, KHÔNG phải xác suất té ngã.
+# - `visualization.keypoint_confidence_threshold` (0.40) là ngưỡng hiển thị và đếm
+#   điểm khớp tin cậy, KHÔNG ép mọi đối tượng phải nhìn thấy đủ 17 keypoints.
+# - `pose_quality` kiểm tra hình học hộp bao và số khớp tối thiểu mà KHÔNG loại bỏ
+#   người nằm ngang hay người đứng yên (quan trọng cho phát hiện té ngã về sau).
+# - Chưa khai báo ngưỡng phát hiện té ngã (Fall Detection) tại Phase 1.3B.1.
 # ==============================================================================
 
 model:
@@ -20,19 +25,30 @@ model:
   path: models/yolov8n-pose.pt
   # Chế độ suy luận mặc định ưu tiên CPU-first
   device: cpu
-  # Kích thước cạnh ảnh đầu vào khi suy luận (pixel)
-  imgsz: 640
+  # Kích thước cạnh ảnh đầu vào khi suy luận (pixel; mặc định tạm thời 768 cho MP4,
+  # hỗ trợ --imgsz 640 làm phương án nhẹ đối chiếu)
+  imgsz: 768
   # Ngưỡng độ tin cậy nhận diện người/pose (KHÔNG phải xác suất té ngã)
-  confidence: 0.25
+  confidence: 0.40
   # Số điểm khớp cơ thể theo chuẩn COCO Pose
   expected_keypoints: 17
+
+pose_quality:
+  # Kích thước hộp bao tối thiểu hợp lệ (pixel); KHÔNG kiểm tra tỷ lệ đứng/ngang
+  min_bbox_width_px: 12.0
+  min_bbox_height_px: 12.0
+  min_bbox_area_px: 200.0
+  # Số điểm khớp đạt ngưỡng confidence tối thiểu để đánh dấu pose đủ độ tin cậy
+  min_confident_keypoints: 4
+  # Số điểm khớp cốt lõi (mũi/vai/hông/gối) đạt ngưỡng tối thiểu để đánh dấu đủ dữ liệu
+  min_core_keypoints: 2
 
 visualization:
   # Tùy chọn hiển thị khung bao (bounding box) và khung xương (skeleton)
   show_bbox: true
   show_skeleton: true
   # Ngưỡng tối thiểu độ tin cậy điểm khớp khi vẽ điểm và đoạn nối khung xương
-  keypoint_confidence_threshold: 0.25
+  keypoint_confidence_threshold: 0.40
 
 runtime:
   # Mặc định không tự động lưu tệp đầu ra để tránh sinh artifacts ngoài dự kiến

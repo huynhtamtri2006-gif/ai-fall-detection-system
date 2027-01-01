@@ -25,6 +25,7 @@ import numpy as np
 from backend.core.pose_utils import (
     PROJECT_ROOT,
     PoseInspectionReport,
+    PoseQualityStatus,
     SmokeTestConfig,
     VisualizationConfig,
     configure_process_environment,
@@ -64,6 +65,11 @@ class PersonPoseFrameData:
     frame_index: int
     source_timestamp_sec: float | None
     timestamp_is_estimated: bool
+    in_bounds_keypoints_count: int = 0
+    out_of_bounds_keypoints_count: int = 0
+    core_confident_keypoints_count: int | None = None
+    bbox_geometry_valid: bool = True
+    quality_status: PoseQualityStatus = "sufficient"
 
 
 @dataclass(frozen=True)
@@ -99,6 +105,9 @@ class VideoPipelineReport:
     frames_without_persons: int
     max_persons_in_frame: int
     total_person_detections: int
+    qualified_person_detections: int
+    low_quality_person_detections: int
+    invalid_geometry_person_detections: int
     detections_with_expected_keypoints: int
     all_expected_keypoints_valid: bool
     total_valid_coord_keypoints: int
@@ -148,9 +157,10 @@ def render_video_frame_overlay(
     video_frame: VideoFrame,
     report: PoseInspectionReport,
     vis_config: VisualizationConfig,
+    diagnostic_raw: bool = False,
 ) -> np.ndarray:
-    """Vẽ bounding box, skeleton, confidence, frame index và số người (KHÔNG vẽ NORMAL/FALL)."""
-    canvas = render_annotated_image(video_frame.image_bgr, report, vis_config)
+    """Vẽ bbox, skeleton, confidence, frame index và số lượt phát hiện (KHÔNG vẽ NORMAL/FALL)."""
+    img_h, img_w = video_frame.image_bgr.shape[:2]
 
     if video_frame.source_timestamp_sec is None:
         ts_text = "t=N/A"
@@ -159,17 +169,38 @@ def render_video_frame_overlay(
     else:
         ts_text = f"t={video_frame.source_timestamp_sec:.2f}s"
 
-    hud_line = f"Frame: {video_frame.frame_index} | {ts_text} | Persons: {report.person_count}"
-    # Nền tối bán trong suốt phía trên bên trái giúp chữ luôn rõ nét.
-    cv2.rectangle(canvas, (8, 8), (520, 42), (20, 20, 20), -1)
+    hud_line = (
+        f"Frame: {video_frame.frame_index} | {ts_text} | "
+        f"Phat hien tho: {report.person_count} | "
+        f"Pose du du lieu: {report.qualified_person_count} | "
+        "Chua co Track ID"
+    )
+    if diagnostic_raw:
+        hud_line += " | [DIAG]"
+    font_scale = 0.50 if img_w >= 640 else 0.38
+    (tw, th), baseline = cv2.getTextSize(hud_line, cv2.FONT_HERSHEY_SIMPLEX, font_scale, 1)
+    hud_x2 = min(img_w - 4, 16 + tw + 12)
+    hud_y2 = min(img_h - 4, 14 + th + baseline + 10)
+    hud_rect = (6, 6, hud_x2, hud_y2)
+
+    canvas = render_annotated_image(
+        video_frame.image_bgr,
+        report,
+        vis_config,
+        reserved_rects=(hud_rect,),
+        diagnostic_raw=diagnostic_raw,
+    )
+
+    cv2.rectangle(canvas, (hud_rect[0], hud_rect[1]), (hud_rect[2], hud_rect[3]), (18, 22, 26), -1)
+    cv2.rectangle(canvas, (hud_rect[0], hud_rect[1]), (hud_rect[2], hud_rect[3]), (90, 140, 180), 1)
     cv2.putText(
         canvas,
         hud_line,
-        (16, 31),
+        (14, 12 + th),
         cv2.FONT_HERSHEY_SIMPLEX,
-        0.6,
+        font_scale,
         (255, 255, 255),
-        2,
+        1,
         cv2.LINE_AA,
     )
     return canvas
@@ -193,6 +224,11 @@ def _build_frame_pose_record(
             frame_index=video_frame.frame_index,
             source_timestamp_sec=video_frame.source_timestamp_sec,
             timestamp_is_estimated=video_frame.timestamp_is_estimated,
+            in_bounds_keypoints_count=det.in_bounds_keypoints_count,
+            out_of_bounds_keypoints_count=det.out_of_bounds_keypoints_count,
+            core_confident_keypoints_count=det.core_confident_keypoints_count,
+            bbox_geometry_valid=det.bbox_geometry_valid,
+            quality_status=det.quality_status,
         )
         for det in report.detections
     ]
@@ -246,6 +282,7 @@ class VideoPosePipeline:
         preview: bool = False,
         save_output: str | Path | None = None,
         on_frame: Callable[[FramePoseRecord], None] | None = None,
+        diagnostic_raw: bool = False,
     ) -> VideoPipelineReport:
         """Chạy pipeline xử lý tuần tự video MP4 và luôn giải phóng tài nguyên khi kết thúc."""
         if max_frames is not None and max_frames <= 0:
@@ -275,6 +312,9 @@ class VideoPosePipeline:
         frames_without_persons = 0
         max_persons_in_frame = 0
         total_person_detections = 0
+        qualified_person_detections = 0
+        low_quality_person_detections = 0
+        invalid_geometry_person_detections = 0
         detections_with_expected_keypoints = 0
         total_valid_coord_keypoints = 0
         total_confident_keypoints = 0
@@ -323,6 +363,7 @@ class VideoPosePipeline:
                     test_name=f"Video frame #{video_frame.frame_index}",
                     expected_keypoints=self._config.model.expected_keypoints,
                     keypoint_conf_threshold=self._config.visualization.keypoint_confidence_threshold,
+                    quality_config=self._config.pose_quality,
                 )
 
                 if report.is_valid:
@@ -338,6 +379,9 @@ class VideoPosePipeline:
                     frames_without_persons += 1
 
                 total_person_detections += len(report.detections)
+                qualified_person_detections += report.qualified_person_count
+                low_quality_person_detections += report.low_quality_person_count
+                invalid_geometry_person_detections += report.invalid_geometry_person_count
                 for det in report.detections:
                     if det.keypoint_count == self._config.model.expected_keypoints:
                         detections_with_expected_keypoints += 1
@@ -355,6 +399,7 @@ class VideoPosePipeline:
                         video_frame=video_frame,
                         report=report,
                         vis_config=self._config.visualization,
+                        diagnostic_raw=diagnostic_raw,
                     )
 
                     if safe_output_path is not None:
@@ -442,6 +487,9 @@ class VideoPosePipeline:
             frames_without_persons=frames_without_persons,
             max_persons_in_frame=max_persons_in_frame,
             total_person_detections=total_person_detections,
+            qualified_person_detections=qualified_person_detections,
+            low_quality_person_detections=low_quality_person_detections,
+            invalid_geometry_person_detections=invalid_geometry_person_detections,
             detections_with_expected_keypoints=detections_with_expected_keypoints,
             all_expected_keypoints_valid=all_expected_kpts_valid,
             total_valid_coord_keypoints=total_valid_coord_keypoints,
@@ -508,8 +556,12 @@ def format_video_pipeline_report(report: VideoPipelineReport) -> str:
         ),
         f"- Số người tối đa trong 1 frame: {report.max_persons_in_frame}",
         (
-            f"- Tổng số lượt phát hiện người qua các frame: {report.total_person_detections} "
-            "(LƯU Ý: KHÔNG phải số người duy nhất vì Phase 1.3 chưa có Tracking)"
+            f"- Tổng số lượt phát hiện thô qua các frame: {report.total_person_detections} "
+            f"(Pose đủ dữ liệu kỹ thuật: {report.qualified_person_detections} | "
+            f"Pose chất lượng thấp/cần xác minh: {report.low_quality_person_detections} | "
+            f"hình học lỗi: {report.invalid_geometry_person_detections}) "
+            "(LƯU Ý: KHÔNG phải số người duy nhất và Pose đủ dữ liệu KHÔNG đồng nghĩa "
+            "chắc chắn là người thật)"
         ),
         (
             f"- Cấu trúc 17 keypoints hợp lệ: {report.detections_with_expected_keypoints}/"

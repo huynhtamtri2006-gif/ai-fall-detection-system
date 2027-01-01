@@ -83,10 +83,24 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         ),
     )
     parser.add_argument(
+        "--keypoint-confidence",
+        type=float,
+        default=None,
+        help="Ghi đè ngưỡng keypoint confidence hiển thị và đánh giá chất lượng trong [0.0, 1.0].",
+    )
+    parser.add_argument(
         "--imgsz",
         type=int,
         default=None,
-        help="Ghi đè kích thước cạnh ảnh suy luận (số nguyên > 0, ví dụ 640).",
+        help=(
+            "Ghi đè kích thước cạnh ảnh suy luận (số nguyên > 0; mặc định YAML 768 cho MP4, "
+            "có thể dùng --imgsz 640 làm cấu hình nhẹ hơn)."
+        ),
+    )
+    parser.add_argument(
+        "--diagnostic-raw",
+        action="store_true",
+        help="Chế độ chẩn đoán: hiển thị mọi detection thô kèm số khớp đạt ngưỡng để đối chiếu FP.",
     )
     return parser.parse_args(argv)
 
@@ -108,6 +122,8 @@ def main(argv: list[str] | None = None, project_root: Path = PROJECT_ROOT) -> in
         cli_overrides: dict[str, Any] = {}
         if args.confidence is not None:
             cli_overrides["confidence"] = args.confidence
+        if args.keypoint_confidence is not None:
+            cli_overrides["keypoint_confidence_threshold"] = args.keypoint_confidence
         if args.imgsz is not None:
             cli_overrides["imgsz"] = args.imgsz
 
@@ -123,8 +139,9 @@ def main(argv: list[str] | None = None, project_root: Path = PROJECT_ROOT) -> in
             max_frames=args.max_frames,
             preview=args.preview,
             save_output=args.save_output,
+            diagnostic_raw=args.diagnostic_raw,
         )
-    except (ValueError, FileNotFoundError, VideoSourceError, RuntimeError) as exc:
+    except (ValueError, FileNotFoundError, FileExistsError, VideoSourceError, RuntimeError) as exc:
         print(f"[FallGuard AI] Lỗi xử lý video MP4: {exc}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
