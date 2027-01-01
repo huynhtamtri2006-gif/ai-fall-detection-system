@@ -1,6 +1,6 @@
 # KẾ HOẠCH QUẢN LÝ PHIÊN BẢN, GITHUB VÀ GIẤY PHÉP — FALLGUARD AI
 
-*(Cập nhật đồng bộ tại Bước 01.2B — Thiết lập giấy phép `AGPL-3.0-only`, thông báo thành phần bên thứ ba `docs/THIRD_PARTY_NOTICES.md` và chuẩn bị GitHub Checkpoint 03)*
+*(Cập nhật đồng bộ tại Phase 1.3 — Áp dụng quy trình Feature Branch + Draft Pull Request từ `main` sạch tại Checkpoint 03 `190b7fa`)*
 
 ---
 
@@ -9,25 +9,25 @@
 - **GitHub Owner:** `huynhtamtri2006-gif`
 - **Repository Name:** `ai-fall-detection-system`
 - **Repository URL:** `https://github.com/huynhtamtri2006-gif/ai-fall-detection-system`
-- **Trạng thái hiện tại (Bước 01.2B):**
-  - Repository trên GitHub đã tồn tại ở chế độ **Public** và đã đồng bộ Checkpoint 01 (`bc2d0b8`) cùng Checkpoint 02 (`2371fe1`). **Tuyệt đối không tạo repository khác hoặc trùng lặp.**
-  - Workspace cục bộ `<PROJECT_ROOT>`: quản lý Git độc lập bằng nhánh `main` với danh tính tác giả cục bộ (`Huỳnh Tâm Trí <huynhtamtri2006-gif@users.noreply.github.com>`), kết nối `origin` tới repository trên.
-  - Giấy phép mã nguồn FallGuard AI (`LICENSE`, định danh `AGPL-3.0-only`) và tài liệu `docs/THIRD_PARTY_NOTICES.md` đã được thiết lập theo phê duyệt chính thức của người dùng để chuẩn bị Checkpoint 03.
+- **Trạng thái hiện tại (Phase 1.3 — Feature Branch & Draft Pull Request):**
+  - Repository trên GitHub ở chế độ **Public**; nhánh `main` giữ nguyên lịch sử 3 commit ổn định tới Checkpoint 03 (`190b7fa`, giấy phép `AGPL-3.0-only` & `docs/THIRD_PARTY_NOTICES.md`). **Tuyệt đối không tạo repository khác hoặc trùng lặp.**
+  - Workspace cục bộ `<PROJECT_ROOT>`: danh tính tác giả cục bộ (`Huỳnh Tâm Trí <huynhtamtri2006-gif@users.noreply.github.com>`). Phát triển Phase 1.3 trên nhánh `feat/phase-1.3-video-pipeline`, mở **Draft Pull Request** về `main` và chỉ merge sau khi người dùng phê duyệt.
 
 ---
 
 ## 2. Chiến lược nhánh (Branch Strategy)
 
 - **`main`**: Nhánh ổn định chính thức, chỉ chứa các mốc đã qua kiểm thử và nghiệm thu checkpoint.
-- **Nhánh riêng cho từng phase:**
-  - `feat/phase-1-pose-tracking`
+- **Nhánh riêng cho từng phase / bước phát triển (áp dụng từ Phase 1.3):**
+  - `feat/phase-1.3-video-pipeline` *(Phase 1.3 — đang mở Draft PR chờ nghiệm thu)*
+  - `feat/phase-1.4-pose-tracking`
   - `feat/phase-2-fall-engine`
   - `feat/phase-3-dataset-eval`
   - `feat/phase-4-ml-training`
   - `feat/phase-5-backend-alerts`
   - `feat/phase-6-web-dashboard`
   - `chore/phase-7-ci-portfolio`
-- **Quy tắc gộp nhánh:** Chỉ merge vào `main` khi đạt đầy đủ tiêu chí nghiệm thu của phase và được người dùng phê duyệt. **Tuyệt đối không `force push` hoặc ghi đè lịch sử trên `main`.**
+- **Quy trình Pull Request tiêu chuẩn:** `main` -> tạo Feature Branch -> phát triển & kiểm thử -> commit bằng danh tính cục bộ -> `git push -u origin <feature-branch>` -> tạo **Draft Pull Request** về `main` -> dừng chờ người dùng nghiệm thu -> **chỉ merge sau khi người dùng phê duyệt**. **Tuyệt đối không đẩy trực tiếp phase mới lên `main`, không tự merge PR, không `force push` hoặc viết lại lịch sử.**
 
 ---
 

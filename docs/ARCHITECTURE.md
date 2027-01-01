@@ -1,6 +1,6 @@
 # KIẾN TRÚC HỆ THỐNG VÀ SƠ ĐỒ LUỒNG — FALLGUARD AI
 
-Tài liệu này mô tả kiến trúc phần mềm, quy trình xử lý AI/Computer Vision, thiết kế State Machine & Event Lifecycle, luồng Video Stream / WebSocket, quy tắc cấu hình và 8 sơ đồ luồng Mermaid chính thức của dự án **FallGuard AI** (cập nhật hoàn thiện tại **Phase 0.1**).
+Tài liệu này mô tả kiến trúc phần mềm, quy trình xử lý AI/Computer Vision, thiết kế State Machine & Event Lifecycle, luồng Video Stream / WebSocket, quy tắc cấu hình và 8 sơ đồ luồng Mermaid chính thức của dự án **FallGuard AI** (cập nhật đồng bộ triển khai và hiệu chỉnh Video Pipeline MP4 tại **Phase 1.3, 1.3A, 1.3A.1 và 1.3B.1**).
 
 ---
 
@@ -41,6 +41,7 @@ Tài liệu này mô tả kiến trúc phần mềm, quy trình xử lý AI/Comp
 3. **Xử lý trường hợp thiếu `Track ID`:** Nếu khung hình có detection người nhưng bộ tracking chưa gán `Track ID` (ví dụ `boxes.id is None` ở khung khởi tạo hoặc ngưỡng track chưa thỏa), xử lý an toàn mà không crash; không cập nhật nhầm vào buffer của người khác.
 4. **Giới hạn thực tế của `ByteTrack` và ý nghĩa của `Track ID`:**
    - **Không khẳng định `ByteTrack` luôn duy trì chính xác ID khi bị che khuất nặng** — hiện tượng `ID switch` (đổi mã theo dõi) hoặc `ID reuse` (tái sử dụng mã) vẫn có thể xảy ra trong thực tế.
+   - **`ByteTrack` không bảo đảm loại bỏ mọi False Positive** — nếu mô hình Pose nhận diện nhầm một cấu trúc nền (như thân cây) qua nhiều khung hình liên tiếp, tracker vẫn có thể cấp Track ID cho đối tượng giả đó; cần phân tách rõ trách nhiệm giữa chất lượng phát hiện, theo dõi chuỗi thời gian và xác minh nghiệp vụ.
    - **`Track ID` chỉ là mã theo dõi tạm thời trong phiên xử lý video**, hoàn toàn **không phải danh tính con người hay nhận diện sinh trắc học**.
 
 ### 2.3. Chuẩn hóa Timestamp và Phân tích chuỗi thời gian (Temporal Analysis)
@@ -56,6 +57,18 @@ Hệ thống bắt buộc tách bạch **4 loại mốc thời gian khác nhau**
 
 - **Tính vận tốc theo `dt` thực tế:** Mọi đặc trưng vận tốc dọc (`Vertical Velocity`) và tốc độ biến thiên góc thân đều tính theo `dt > 0` từ timeline nguồn (có ngưỡng chặn khi `dt` bất thường hoặc mất khung hình kéo dài).
 - **Quản lý `TemporalBuffer` có giới hạn:** Mỗi track chỉ giữ cửa sổ lịch sử giới hạn theo thời lượng/số khung hình cấu hình trong YAML; tự động dọn dẹp các track hết hạn (`track_ttl_sec`) để tránh rò rỉ bộ nhớ RAM.
+
+### 2.3.1. Kiến trúc triển khai thực tế của Video Pipeline MP4 (Phase 1.3 – 1.3B.1)
+
+Ở Phase 1.3 cùng các đợt hiệu chỉnh Phase 1.3A, 1.3A.1 và 1.3B.1, đường ống xử lý video MP4 cục bộ (chưa tích hợp Tracking và Fall Detection) được triển khai theo 4 mô-đun tách biệt rõ trách nhiệm, phân tách minh bạch 3 khái niệm: **(1) dự đoán thô của mô hình**, **(2) chất lượng kỹ thuật của dữ liệu Pose (`Pose du du lieu` / `sufficient`)**, và **(3) đối tượng có thực sự là người hay không (cần ground truth hoặc xác minh thực tế)**:
+
+1. **`backend/core/pose_utils.py`:** Tách tối thiểu các tiện ích dùng chung cho cả `scripts/smoke_test_pose.py` lẫn `VideoPosePipeline`:
+   - **Bảo mật đường dẫn, cấu hình Boolean & môi trường trước `.resolve()`:** Kiểm soát `YOLO_AUTOINSTALL=False`; xác thực chuỗi thư mục không chứa symlink hay Windows junction **trước** khi gọi `.resolve()` cho cả đầu ra (`results/`, `results/tmp/`), các thư mục cache con (`.cache/`, `.cache/ultralytics/`, `.cache/torch/` — không bao giờ fallback sang cache không an toàn), lẫn đường dẫn trọng số mô hình (giữ đường dẫn chưa resolve qua `join_project_path()` để `validate_approved_model_path()` kiểm tra cả đường dẫn gốc lẫn chuẩn hóa cuối cùng phải nằm **trực tiếp** tại `models/yolov8n-pose.pt`, chặn `models/other/yolov8n-pose.pt`, symlink và bí danh); xác thực kiểu Boolean nghiêm ngặt (`_require_strict_bool`) cho `runtime.save_outputs`, `visualization.show_bbox`, `visualization.show_skeleton` (từ chối chuỗi `"false"`, số, `null`); mặc định cấm ghi đè bất kỳ tệp nào đã tồn tại (`FileExistsError` + `os.path.samefile`).
+   - **Cấu hình mặc định tạm thời & Kiểm soát chất lượng Pose (`PoseQualityConfig` & `inspect_pose_result`):** Chốt cấu hình mặc định tạm thời `imgsz=768`, `confidence=0.40`, `keypoint_confidence_threshold=0.40` cho pipeline MP4 (giữ `--imgsz 640` làm phương án nhẹ đối chiếu khi triển khai webcam). Kiểm tra `NaN`, `Inf`, `bool`, kiểu dữ liệu và giới hạn tham số cấu hình ngay khi khởi tạo. Khi thiếu `keypoints.conf` (`None`), luôn phân loại `low_quality` (tuyệt đối không gán `sufficient`) nhưng vẫn giữ nguyên raw detection. Đồng nhất điều kiện tọa độ điểm khớp hợp lệ trong biên ảnh `[0, width) x [0, height)` giữa bước kiểm định và bước vẽ (kèm `_round_point_clamped()` chống làm tròn vượt biên pixel). Giữ nguyên an toàn cho người nằm ngang, bất động, ngồi hoặc bị che khuất một phần.
+   - **Hiển thị overlay rõ nghĩa (`render_annotated_image`):** Nhãn `Phat hien #N (conf)` có nền tương phản, giữ gọn trong khung hình, dịch vị trí giảm chồng chéo, độ dày nét thích ứng; gắn chú thích `[Can xac minh]` hoặc `[Chua co conf khop | Can xac minh]` khi thiếu dữ liệu khớp và vẽ vòng tròn rỗng khi không có confidence khớp.
+2. **`backend/core/video_source.py` (`MP4VideoSource`):** Đọc tuần tự từng khung hình tệp `.mp4` cục bộ bằng `cv2.VideoCapture` (không nạp toàn bộ video vào RAM, từ chối camera index/URL/RTSP, không tự động mở webcam khi lỗi). Xác định timestamp theo thứ tự ưu tiên: `CAP_PROP_POS_MSEC` khả dụng -> ước tính `frame_index / fps` (chỉ khi FPS metadata hợp lệ và đánh dấu `timestamp_is_estimated=True`) -> `None` (`unavailable`), và luôn gọi `cap.release()` qua context manager/`finally`.
+3. **`backend/core/video_pipeline.py` (`VideoPosePipeline`):** Nạp mô hình đúng 1 lần mỗi phiên, chạy suy luận 1 lần/frame trên CPU, tổng hợp thống kê trực tuyến với bộ nhớ $O(1)$ theo độ dài video tách bạch lượt phát hiện thô / `Pose du du lieu` (`sufficient`) / thiếu khớp (`low_quality`) / hình học lỗi (`invalid_geometry`), vẽ HUD minh bạch `Frame: X | t=... | Phat hien tho: N | Pose du du lieu: M | Chua co Track ID` (không gán nhãn `NORMAL`/`FALL`, không gọi là `dat chuan` gây hiểu nhầm thành người thật), hỗ trợ chế độ chẩn đoán `diagnostic_raw`, tùy chọn `--preview` và ghi `cv2.VideoWriter` an toàn trong `results/tmp/`, luôn giải phóng toàn bộ tài nguyên khi kết thúc, nhấn `Q`, `Ctrl+C` hoặc ngoại lệ.
+4. **`scripts/demo_video.py` & `scripts/smoke_test_pose.py`:** Hai giao diện dòng lệnh dùng chung `pose_utils.py` và cùng `config.pose_quality`; `demo_video.py` hỗ trợ `--video`, `--config`, `--max-frames`, `--preview`, `--save-output`, `--confidence`, `--keypoint-confidence`, `--imgsz`, `--diagnostic-raw`; `smoke_test_pose.py` bổ sung `--keypoint-confidence` và bắt `FileExistsError` nhất quán, mặc định không mở preview và không lưu tệp đầu ra.
 
 ### 2.4. State Machine 5 trạng thái và Vòng đời sự kiện (Event Lifecycle)
 
